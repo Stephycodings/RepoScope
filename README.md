@@ -46,6 +46,12 @@ Send the exact approval line RepoScope proposes as a standalone message. No lead
 
 The approval line itself authorizes a local change, even without a proposal. Review names before sending. The helper accepts literal names and cannot check whether they are installed. Use the project root as your working directory. If you see no confirmation, check `/skills` before relying on a change.
 
+### Synced skills
+
+RepoScope recognizes [Claude’s reserved sync prefix](https://code.claude.com/docs/en/skills#names-reserved-for-synced-skills). It invokes a synced skill by its full name, such as `anthropic-skills:pdf`, and proposes the short project key `pdf` for a pause. The approval hook accepts either spelling and stores one short key. It leaves other plugin namespaces alone.
+
+The hook checks standard personal and project skill folders and command filenames for matching short names before pausing a detected synced skill. This check cannot catch every alias, nested command or managed restriction. Resolve uncertain matches in `/skills`. Review the full proposed list before approving a swap.
+
 ## How it works
 
 1. **Kickoff.** A small shell command prints a reminder to Claude at session startup. Claude decides whether the conversation describes a new project. Routine maintenance should skip the review. If Claude misses a brief, use `/reposcope`.

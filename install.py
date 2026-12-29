@@ -47,9 +47,9 @@ def install(config):
             current = path.read_bytes()
             known = {LEGACY.get(name)}
             if name == "SKILL.md":
-                known.add(PREVIOUS_SKILL)
+                known.update((PREVIOUS_SKILL, "66e3946797c89de1f53369fbef6d1f02992e0837fab180e304dd3ff5e6c904a8"))
             if name == "approval.py":
-                known.add(PREVIOUS_APPROVAL)
+                known.update((PREVIOUS_APPROVAL, "42b6da0557593f80ff2d95dbdd95bf9b1edb2f3054a67b3eac8953c77d0181ba"))
             if current != (source / name).read_bytes() and hashlib.sha256(current).hexdigest() not in known:
                 raise ValueError(f"Existing skill differs at {target}. Leaving it untouched.")
         for name in ("approval.py", "SKILL.md"):

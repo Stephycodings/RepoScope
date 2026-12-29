@@ -11,6 +11,13 @@ Use Claude's visible skill names and descriptions. For project scope, use Glob f
 
 Match required outputs and stack. Prefer zero to three specific skills with distinct roles. Honor explicit choices and ask one focused question if a missing detail would change the selection.
 
+## Identify skills before proposing a swap
+
+- Separate the current deliverable from any limits on what to review. A format mentioned only as a review option or future phase is not a current deliverable. If the user restricts review to certain formats, never add unrelated names to the pause list. Preserve earlier pauses outside the review. Check the proposed names against the original request before replying.
+- Claude Code reserves the exact prefix `anthropic-skills:` for skills synced from claude.ai. Classify these automatically as synced, even when the list looks like plugin names. Use the full name for invocation and its short name after the colon for project visibility. For example, `anthropic-skills:pdf` maps to `pdf`. Keep the same mapping when reading the paused list. A previously paused skill can return even though it is missing from the active list.
+- Keep confirmed project and personal skills under their ordinary names. Leave other namespaces (including marketplace plugins), built-ins and uncertain or conflicting names alone. Never strip an arbitrary plugin prefix. If a short name is also a separate local skill or command, flag the collision and skip that change.
+- Recommend pausing confirmed, unneeded synced skills within the requested scope. On a phase change, compare the new deliverable to the saved pause list, bring back skills needed now and pause the ones no longer needed. Do not ask the user to identify skill sources or translate names. Give exactly one standalone approval line with the complete new short-name list. If the user only asks for a recommendation, wait for their approval before making changes.
+
 ## Verify online candidates
 
 Automatically use WebSearch when an important capability is missing or the user requests alternatives. Respect offline requests. Use generic public technologies and tasks only. Never share raw briefs, identifiers, paths, customer data, code or credentials. Ask before searching if the need cannot be generalized.

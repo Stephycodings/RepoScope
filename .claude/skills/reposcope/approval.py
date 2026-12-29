@@ -1,5 +1,6 @@
 """Handle literal user approvals from Claude Code's UserPromptSubmit event."""
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -27,13 +28,35 @@ def boundary(paused, resumed):
     return " ".join(parts) + " "
 
 
+SYNC_PREFIX = "anthropic-skills:"
+
+
+def resolve_names(directory, names):
+    """Use short override keys only for unambiguous Claude sync names."""
+    config = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    synced = config / "skills/synced"
+    roots = [config, directory / ".claude"]
+    resolved = set()
+    for raw in names:
+        name = raw.removeprefix(SYNC_PREFIX)
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
+            raise ValueError("Unsupported skill namespace")
+        if raw != name or any(synced.glob(f"*/{name}/SKILL.md")):
+            for root in roots:
+                if ((root / "skills" / name / "SKILL.md").is_file()
+                        or (root / "commands" / (name + ".md")).is_file()):
+                    raise ValueError(f"Ambiguous synced skill: {name}. Check /skills.")
+        resolved.add(name)
+    return sorted(resolved)
+
+
 def handle(event):
     if event.get("hook_event_name") != "UserPromptSubmit" or event.get("agent_id"):
         return
     prompt = event.get("prompt", "")
     if prompt == "reposcope:restore":
         names = []
-    elif re.fullmatch(r"reposcope:pause(?: [A-Za-z0-9_-]+)+", prompt):
+    elif re.fullmatch(r"reposcope:pause(?: (?:anthropic-skills:)?[A-Za-z0-9_-]+)+", prompt):
         names = prompt.split()[1:]
     else:
         names = None
@@ -53,6 +76,10 @@ def handle(event):
                 "hookEventName": "UserPromptSubmit",
                 "additionalContext": boundary(paused, [])
             }}
+        names = resolve_names(directory, names)
+        qualified = {SYNC_PREFIX + name for name in names}
+        if qualified.intersection(before["otherLocalOverrides"]):
+            raise ValueError("Existing qualified override. Check /skills.")
         result = scope(directory, names)
         if result["conflicts"] or set(result["paused"]) != set(names):
             raise ValueError("Could not verify saved selection")

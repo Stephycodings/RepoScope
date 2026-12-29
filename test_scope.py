@@ -179,3 +179,40 @@ class ScopeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             install.install(self.root)
         self.assertEqual(hook.read_bytes(), b"my customization")
+
+    def test_synced_aliases_and_collisions(self):
+        import os
+        config = self.root / "personal"
+        synced = config / "skills/synced/account/pdf"
+        synced.mkdir(parents=True)
+        (synced / "SKILL.md").touch()
+
+        def submit(line):
+            payload = {"hook_event_name": "UserPromptSubmit", "cwd": str(self.root),
+                       "prompt": "reposcope:pause " + line}
+            return subprocess.check_output(
+                [sys.executable, "-I", SCRIPT.with_name("approval.py")],
+                input=json.dumps(payload), text=True,
+                env=dict(os.environ, CLAUDE_CONFIG_DIR=str(config)))
+
+        self.assertEqual(submit("plugin:pdf"), "")
+        self.assertEqual(submit("anthropic-skills:pdf plugin:other"), "")
+        self.assertFalse(self.settings.exists())
+        submit("anthropic-skills:pdf pdf")
+        self.assertEqual(json.loads(self.settings.read_text())["skillOverrides"], {"pdf": "off"})
+        submit("anthropic-skills:xlsx")
+        self.assertEqual(self.call("status")["paused"], ["xlsx"])
+        saved = self.settings.read_bytes()
+        command = self.root / ".claude/commands/pdf.md"
+        command.parent.mkdir()
+        command.touch()
+        for alias in ("pdf", "anthropic-skills:pdf"):
+            self.assertIn("Ambiguous", submit(alias))
+            self.assertEqual(self.settings.read_bytes(), saved)
+        command.unlink()
+        local = config / "skills/pdf"
+        local.mkdir()
+        (local / "SKILL.md").touch()
+        self.assertIn("Ambiguous", submit("pdf"))
+        self.assertEqual(self.settings.read_bytes(), saved)
+        self.assertIn("could not confirm", submit("anthropic-skills:reposcope"))
