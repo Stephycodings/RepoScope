@@ -1,4 +1,5 @@
 """Install the RepoScope skill and startup reminder into a Claude Code config."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -6,7 +7,12 @@ import shutil
 import tempfile
 
 SOURCE = Path(__file__).resolve().parent / ".claude"
-FILES = ("SKILL.md", "scope.py", "discovery.md")
+FILES = ("SKILL.md", "scope.py")
+# Exact shipped files from the first release. Preserve local customizations.
+LEGACY = {
+    "SKILL.md": "340f2e4d3f87e2c22c4b5d77d589d968c23ba64a6f62177ea7370cd469122a9d",
+    "discovery.md": "d522a607d27fca40fc8ccc08bf24f0c3c35154922240b6d3b49f3fb335bb462f",
+}
 
 
 def install(config):
@@ -24,8 +30,22 @@ def install(config):
     if reminder not in startup:
         startup.append(reminder)
     if target.exists():
-        if any((target / f).read_bytes() != (source / f).read_bytes() for f in FILES):
-            raise ValueError(f"Existing skill differs at {target}. Leaving it untouched.")
+        for name in FILES:
+            path = target / name
+            if path.is_symlink() or not path.is_file():
+                raise ValueError(f"Unexpected file at {path}")
+            current = path.read_bytes()
+            if current != (source / name).read_bytes() and hashlib.sha256(current).hexdigest() != LEGACY.get(name):
+                raise ValueError(f"Existing skill differs at {target}. Leaving it untouched.")
+        skill = target / "SKILL.md"
+        updated = (source / "SKILL.md").read_bytes()
+        if skill.read_bytes() != updated:
+            with tempfile.NamedTemporaryFile(dir=target, delete=False) as tmp:
+                tmp.write(updated)
+            os.replace(tmp.name, skill)
+        guide = target / "discovery.md"
+        if not guide.is_symlink() and guide.is_file() and hashlib.sha256(guide.read_bytes()).hexdigest() == LEGACY["discovery.md"]:
+            guide.unlink()
     else:
         target.mkdir(parents=True)
         for f in FILES:

@@ -74,4 +74,28 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(kickoff["matcher"], "^startup$")
         output = subprocess.check_output(["/bin/sh", "-c", kickoff["hooks"][0]["command"]], text=True)
         self.assertIn("reposcope", output)
-        self.assertTrue((config / "skills/reposcope/discovery.md").is_file())
+        self.assertTrue((config / "skills/reposcope/SKILL.md").is_file())
+        self.assertFalse((config / "skills/reposcope/discovery.md").exists())
+
+    def test_upgrade_and_preserve_customizations(self):
+        import hashlib
+        from unittest.mock import patch
+        import install
+        target = self.root / "skills/reposcope"
+        install.install(self.root)
+        legacy = {"SKILL.md": b"old skill", "discovery.md": b"old guide"}
+        for name, body in legacy.items():
+            (target / name).write_bytes(body)
+        digests = {name: hashlib.sha256(body).hexdigest() for name, body in legacy.items()}
+        with patch.dict(install.LEGACY, digests):
+            install.install(self.root)
+        self.assertEqual((target / "SKILL.md").read_bytes(),
+                         (install.SOURCE / "skills/reposcope/SKILL.md").read_bytes())
+        self.assertFalse((target / "discovery.md").exists())
+        (target / "discovery.md").write_text("custom guide")
+        install.install(self.root)
+        self.assertEqual((target / "discovery.md").read_text(), "custom guide")
+        (target / "SKILL.md").write_text("custom skill")
+        with self.assertRaises(ValueError):
+            install.install(self.root)
+        self.assertEqual((target / "SKILL.md").read_text(), "custom skill")

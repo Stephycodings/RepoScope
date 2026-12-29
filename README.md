@@ -12,7 +12,7 @@ An illustrative kickoff with sample skill names might look like this.
 
 > **Keep** `mobile-ui` for the app screens and `react-native` for navigation and state.<br>
 > **Pause here** `slide-design`, `wordpress` and `spreadsheet-import`.<br>
-> **Missing** I couldn't find an installed skill for iOS end-to-end testing. I'll check public sources for one.<br>
+> **Missing** I couldn't find an installed skill for iOS end-to-end testing. I couldn't verify a public candidate from its source files, so I'm leaving it off the shortlist.<br>
 >
 > Apply the local selection, adjust it, or leave everything active?
 
@@ -41,13 +41,13 @@ Start a fresh Claude Code session in your project root and describe the project.
 ## How it works
 
 1. **Kickoff.** A small shell command prints a reminder to Claude at session startup. Claude decides whether the conversation describes a new project. Routine maintenance should skip the review. If Claude misses a brief, use `/reposcope`.
-2. **Discovery.** Claude uses available web tools when a useful skill is missing. The [discovery instructions](.claude/skills/reposcope/discovery.md) call for generic search terms, source verification and a comparison of maintenance and access requirements. Ask to stay offline to skip searches. Claude's tool permissions still apply.
-3. **Approval.** Review the proposed pauses before Claude changes local settings. Installation requires its own confirmation covering the source and scope. These are conversational safeguards. The Python helper applies changes directly if invoked by hand.
+2. **Discovery.** Claude uses available web tools when a useful skill is missing. The [skill](.claude/skills/reposcope/SKILL.md) includes the discovery rules directly. A recommendation requires inspecting the original SKILL.md and a publisher README or plugin manifest, with links to both. Search snippets alone are insufficient. This checks documented capabilities and does not establish that running the code is safe. Ask to stay offline to skip searches. Claude's tool permissions still apply.
+3. **Approval.** RepoScope checks the local pause record using Glob and Read. It defers shell commands until you approve a settings change. Installation requires its own confirmation covering the source and scope. These are conversational safeguards. The Python helper applies changes directly if invoked by hand.
 4. **Restore.** RepoScope tracks the names it paused and removes those overrides when you restore. It stops if it detects conflicting local overrides.
 
 ## Files and limits
 
-The [installer](install.py) copies the skill to `~/.claude/skills/reposcope/` and merges a startup entry into `~/.claude/settings.json`. It respects `CLAUDE_CONFIG_DIR` and refuses to overwrite a differing skill. It uses only the Python standard library.
+The [installer](install.py) copies the skill to `~/.claude/skills/reposcope/` and merges a startup entry into `~/.claude/settings.json`. To upgrade from the first release, pull the changes and rerun `python3 install.py`. The installer recognizes unmodified first-release files by their SHA-256 digests, preserves custom guides and refuses to overwrite customized skill files. It respects `CLAUDE_CONFIG_DIR`. It uses only the Python standard library.
 
 Each project's approved selection stays local. Keep these files out of version control.
 
