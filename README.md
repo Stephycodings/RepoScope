@@ -1,0 +1,70 @@
+# RepoScope
+
+**Start a Claude Code project with a shortlist of skills that fit the work.**
+
+Describe what you want to build. RepoScope reviews the skills Claude can see, searches online for missing capabilities, and asks which skills to keep active in the project. You can switch the selection later without uninstalling anything.
+
+## Example
+
+> Build a React Native habit tracker and test the sign-up flow on iOS.
+
+An illustrative kickoff with sample skill names might look like this.
+
+> **Keep** `mobile-ui` for the app screens and `react-native` for navigation and state.<br>
+> **Pause here** `slide-design`, `wordpress` and `spreadsheet-import`.<br>
+> **Missing** I couldn't find an installed skill for iOS end-to-end testing. I'll check public sources for one.<br>
+>
+> Apply the local selection, adjust it, or leave everything active?
+
+Online recommendations include source links, fit and caveats. **Installing anything requires separate approval.**
+
+## Quick start
+
+You'll need Python 3.9+ and a version of Claude Code that supports [skill overrides](https://code.claude.com/docs/en/skills) and [startup hooks](https://code.claude.com/docs/en/hooks#sessionstart).
+
+```sh
+git clone https://github.com/Stephycodings/RepoScope.git
+cd RepoScope
+python3 install.py
+```
+
+Start a fresh Claude Code session in your project root and describe the project. No slash command is required. To try RepoScope before installing it globally, open Claude Code in this trusted checkout with hooks enabled.
+
+| What you want | What to type in Claude Code |
+| --- | --- |
+| Start a project | “Build a dashboard for my cycling workouts.” |
+| Change focus | `/reposcope Now focus on accessibility testing` |
+| Compare online skills | “Find Claude Code skills for Playwright testing.” |
+| Undo RepoScope's pauses | `/reposcope restore` |
+| Check active skills | `/skills` |
+
+## How it works
+
+1. **Kickoff.** A small shell command prints a reminder to Claude at session startup. Claude decides whether the conversation describes a new project. Routine maintenance should skip the review. If Claude misses a brief, use `/reposcope`.
+2. **Discovery.** Claude uses available web tools when a useful skill is missing. The [discovery instructions](.claude/skills/reposcope/discovery.md) call for generic search terms, source verification and a comparison of maintenance and access requirements. Ask to stay offline to skip searches. Claude's tool permissions still apply.
+3. **Approval.** Review the proposed pauses before Claude changes local settings. Installation requires its own confirmation covering the source and scope. These are conversational safeguards. The Python helper applies changes directly if invoked by hand.
+4. **Restore.** RepoScope tracks the names it paused and removes those overrides when you restore. It stops if it detects conflicting local overrides.
+
+## Files and limits
+
+The [installer](install.py) copies the skill to `~/.claude/skills/reposcope/` and merges a startup entry into `~/.claude/settings.json`. It respects `CLAUDE_CONFIG_DIR` and refuses to overwrite a differing skill. It uses only the Python standard library.
+
+Each project's approved selection stays local. Keep these files out of version control.
+
+| File | Purpose |
+| --- | --- |
+| `.claude/settings.local.json` | Claude Code visibility overrides |
+| `.claude/reposcope.local.json` | Names to restore on the next swap or reset |
+
+Settings must be strict JSON and may be reformatted. Avoid simultaneous edits. Marketplace plugin skills have separate controls. Newly installed skills remain available until reviewed. Start a fresh session to clear previously loaded instructions.
+
+To uninstall, run `/reposcope restore` in affected projects first. Remove the RepoScope reminder from your personal `hooks.SessionStart` list and remove the personal `skills/reposcope` folder. Leave unrelated hooks intact.
+
+## Development
+
+```sh
+python3 -m unittest -v
+python3 .claude/skills/reposcope/scope.py status
+```
+
+The tests use temporary directories. The status command reads the current project's overrides without changing them.

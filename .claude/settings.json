@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "^startup$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "printf '%s\\n' 'RepoScope project kickoff preference: When the user first describes a new project to build or plan, invoke the reposcope skill with the brief before implementation or other optional skills. Wait for the brief if they start with a greeting. Skip existing project maintenance, ordinary questions, explicit opt-outs and already reviewed briefs. Do not run twice if explicitly invoked.'"
+          }
+        ]
+      }
+    ]
+  }
+}

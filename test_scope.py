@@ -1,0 +1,77 @@
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+SCRIPT = Path(__file__).resolve().parent / ".claude/skills/reposcope/scope.py"
+
+
+class ScopeTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.settings = self.root / ".claude/settings.local.json"
+
+    def call(self, *args, fails=False):
+        result = subprocess.run([sys.executable, SCRIPT, *args], cwd=self.root,
+                                text=True, capture_output=True)
+        self.assertEqual(result.returncode, int(fails), result.stderr)
+        if not fails:
+            return json.loads(result.stdout)
+
+    def test_preview_swap_restore(self):
+        self.assertEqual(self.call("status")["paused"], [])
+        self.assertFalse(self.settings.parent.exists())
+        skills = [f"s{i}" for i in range(10)]
+        for paused in (skills[3:], skills[:7]):
+            self.call("apply", *paused)
+            self.assertEqual(json.loads(self.settings.read_text()),
+                             {"skillOverrides": dict.fromkeys(paused, "off")})
+        self.call("apply")
+        self.assertEqual(json.loads(self.settings.read_text()), {})
+
+    def test_preserve_user_settings(self):
+        self.settings.parent.mkdir()
+        original = {"env": {"A": "B"}, "skillOverrides": {"docs": "off"}}
+        self.settings.write_text(json.dumps(original))
+        self.call("apply", "docs", fails=True)
+        self.call("apply", "other")
+        self.call("apply")
+        self.assertEqual(json.loads(self.settings.read_text()), original)
+
+    def test_external_change(self):
+        self.call("apply", "docs")
+        changed = '{"skillOverrides":{"docs":"on"}}'
+        self.settings.write_text(changed)
+        self.call("apply", fails=True)
+        self.assertEqual(self.settings.read_text(), changed)
+
+    def test_invalid_input(self):
+        for name in ("reposcope", "plugin:skill", "../bad"):
+            self.call("apply", name, fails=True)
+        self.assertFalse(self.settings.parent.exists())
+        self.settings.parent.mkdir()
+        self.settings.write_text("{")
+        self.call("apply", "docs", fails=True)
+        self.assertEqual(self.settings.read_text(), "{")
+
+    def test_startup_install(self):
+        from install import install
+        config = self.root / ".claude"
+        config.mkdir()
+        path = config / "settings.json"
+        existing = {"matcher": "resume", "hooks": []}
+        path.write_text(json.dumps({"hooks": {"SessionStart": [existing]}, "env": {"A":"B"}}))
+        install(config)
+        install(config)
+        result = json.loads(path.read_text())
+        self.assertEqual(result["env"], {"A":"B"})
+        previous, kickoff = result["hooks"]["SessionStart"]
+        self.assertEqual(previous, existing)
+        self.assertEqual(kickoff["matcher"], "^startup$")
+        output = subprocess.check_output(["/bin/sh", "-c", kickoff["hooks"][0]["command"]], text=True)
+        self.assertIn("reposcope", output)
+        self.assertTrue((config / "skills/reposcope/discovery.md").is_file())
