@@ -9,6 +9,7 @@ import tempfile
 
 SOURCE = Path(__file__).resolve().parent / ".claude"
 FILES = ("SKILL.md", "scope.py", "approval.py")
+PREVIOUS_APPROVAL = "d1eac163c7662670bc230a639a03c32094b01452bc7267f2afc4c6aebcfb56b1"
 PREVIOUS_SKILL = "d85d8f508c9487e805aa57346524e79cce0035ef9f18736aa082cd6c69689f92"
 # Exact shipped files from the first release. Preserve local customizations.
 LEGACY = {
@@ -47,17 +48,17 @@ def install(config):
             known = {LEGACY.get(name)}
             if name == "SKILL.md":
                 known.add(PREVIOUS_SKILL)
+            if name == "approval.py":
+                known.add(PREVIOUS_APPROVAL)
             if current != (source / name).read_bytes() and hashlib.sha256(current).hexdigest() not in known:
                 raise ValueError(f"Existing skill differs at {target}. Leaving it untouched.")
-        if not (target / "approval.py").exists():
-            with (target / "approval.py").open("xb") as f:
-                f.write((source / "approval.py").read_bytes())
-        skill = target / "SKILL.md"
-        updated = (source / "SKILL.md").read_bytes()
-        if skill.read_bytes() != updated:
-            with tempfile.NamedTemporaryFile(dir=target, delete=False) as tmp:
-                tmp.write(updated)
-            os.replace(tmp.name, skill)
+        for name in ("approval.py", "SKILL.md"):
+            path = target / name
+            updated = (source / name).read_bytes()
+            if not path.exists() or path.read_bytes() != updated:
+                with tempfile.NamedTemporaryFile(dir=target, delete=False) as tmp:
+                    tmp.write(updated)
+                os.replace(tmp.name, path)
         guide = target / "discovery.md"
         if not guide.is_symlink() and guide.is_file() and hashlib.sha256(guide.read_bytes()).hexdigest() == LEGACY["discovery.md"]:
             guide.unlink()

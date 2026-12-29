@@ -50,7 +50,7 @@ The approval line itself authorizes a local change, even without a proposal. Rev
 
 1. **Kickoff.** A small shell command prints a reminder to Claude at session startup. Claude decides whether the conversation describes a new project. Routine maintenance should skip the review. If Claude misses a brief, use `/reposcope`.
 2. **Discovery.** Claude uses available web tools when a useful skill is missing. The [skill](.claude/skills/reposcope/SKILL.md) includes the discovery rules directly. A recommendation requires inspecting the original SKILL.md and a publisher README or plugin manifest, with links to both. Search snippets alone are insufficient. This checks documented capabilities and does not establish that running the code is safe. Ask to stay offline to skip searches. Claude's tool permissions still apply.
-3. **Approval.** RepoScope checks the local pause record using Glob and Read. A personal UserPromptSubmit hook runs a local Python helper to recognize exact approval messages. It ignores other messages and does not log or transmit prompts. The approval path uses no Claude Bash tool. Existing Bash protections remain active. Installation requires separate confirmation covering the source and scope. The Python helper applies changes directly if invoked by hand.
+3. **Approval.** RepoScope checks the local pause record using Glob and Read. A personal UserPromptSubmit hook runs a local Python helper to recognize exact approval messages. Only exact approval messages change settings. On ordinary turns in a scoped project, the hook checks the pause record against local overrides and supplies a reminder containing the confirmed paused skill names. It does not copy your prompt or skill bodies into that reminder, log them or send them to an external service. The approval path uses no Claude Bash tool. Existing Bash protections remain active. Installation requires separate confirmation covering the source and scope. The Python helper applies changes directly if invoked by hand.
 4. **Restore.** RepoScope tracks the names it paused and removes those overrides when you restore. It stops if it detects conflicting local overrides.
 
 ## Files and limits
@@ -64,7 +64,13 @@ Each project's approved selection stays local. Keep these files out of version c
 | `.claude/settings.local.json` | Claude Code visibility overrides |
 | `.claude/reposcope.local.json` | Names to restore on the next swap or reset |
 
-Settings must be strict JSON and may be reformatted. Avoid simultaneous edits. Marketplace plugin skills have separate controls. Newly installed skills remain available until reviewed. In Claude Code 2.1.335, the next turn reflected changes to project skill invocation in a live test. Previously loaded instructions can remain in conversation history. Start a fresh session to clear that context.
+Settings must be strict JSON and may be reformatted. Avoid simultaneous edits. Marketplace plugin skills have separate controls. Newly installed skills remain available until reviewed. In Claude Code 2.1.335, the next turn reflected changes to project skill invocation in a live test.
+
+### What happens to earlier instructions?
+
+Claude Code [keeps loaded skill text in context](https://code.claude.com/docs/en/skills). Disabling invocation prevents future calls. To reduce interference from earlier calls, RepoScope asks Claude to stop following paused instructions, including formatting and tool requests, while retaining user requirements and project facts. On swap or restore, it asks Claude to wait for a fresh invocation before using a returning skill. Ordinary reminders stop once the pause list is empty.
+
+This is a behavioral safeguard. It cannot erase history, guarantee compliance or undo a previous tool action. For strict separation, start a clean conversation after applying your selection.
 
 To uninstall, send `reposcope:restore` in affected projects first. Remove the RepoScope reminder from `hooks.SessionStart` and the entry pointing to `reposcope/approval.py` from `hooks.UserPromptSubmit` in your personal settings. Then remove the personal `skills/reposcope` folder. Leave unrelated hooks intact.
 
@@ -76,3 +82,18 @@ python3 .claude/skills/reposcope/scope.py status
 ```
 
 The tests use temporary directories. The status command reads the current project's overrides without changing them.
+
+### Live check for stale instructions
+
+In a disposable Claude Code project, create two project skills. Have `rs-data` prefix every reply with `DATA-731` and `rs-layout` end every reply with `LAYOUT-824`. Use one conversation for all steps. Ask an ordinary follow-up question after each line and check the formatting of the answer.
+
+| Message | Expected follow-up formatting |
+| --- | --- |
+| `/rs-data` | Data prefix |
+| `reposcope:pause rs-data` | Neither marker |
+| `/rs-layout` | Layout suffix only |
+| `reposcope:pause rs-layout` | Neither marker until data is invoked again |
+| `/rs-data` | Data prefix only |
+| `reposcope:restore` | Data prefix continues, layout suffix stays inactive |
+
+Check the follow-up answers separately from the confirmation messages, which may quote the old formatting when describing the change.

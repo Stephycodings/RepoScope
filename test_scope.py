@@ -128,3 +128,54 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(self.call("status")["paused"], ["code"])
         submit("reposcope:restore")
         self.assertEqual(self.call("status")["paused"], [])
+
+    def test_prompt_context_tracks_only_verified_pauses(self):
+        def event(prompt):
+            payload = {"hook_event_name": "UserPromptSubmit", "cwd": str(self.root), "prompt": prompt}
+            result = subprocess.check_output(
+                [sys.executable, "-I", SCRIPT.with_name("approval.py")],
+                input=json.dumps(payload), text=True)
+            return json.loads(result) if result else {}
+
+        def context(prompt):
+            return event(prompt)["hookSpecificOutput"]["additionalContext"]
+
+        self.assertFalse(event("ordinary request"))
+        self.assertIn("rs-old", context("reposcope:pause rs-old"))
+        saved = self.settings.read_bytes()
+        for text in ["private request", "different follow-up"]:
+            output = event(text)
+            self.assertNotIn("systemMessage", output)
+            reminder = output["hookSpecificOutput"]["additionalContext"]
+            self.assertIn("rs-old", reminder)
+            self.assertNotIn(text, reminder)
+        self.assertEqual(self.settings.read_bytes(), saved)
+        swap = context("reposcope:pause rs-next")
+        self.assertIn("rs-old", swap)
+        self.assertIn("rs-next", swap)
+        reminder = context("more work")
+        self.assertNotIn("rs-old", reminder)
+        self.assertIn("rs-next", reminder)
+        self.assertIn("rs-next", context("reposcope:restore"))
+        self.assertFalse(event("finished"))
+        event("reposcope:pause rs-old rs-next")
+        self.settings.write_text('{"skillOverrides":{"rs-old":"on","rs-next":"off"}}')
+        reminder = context("follow-up")
+        self.assertNotIn("rs-old", reminder)
+        self.assertIn("rs-next", reminder)
+
+    def test_hook_upgrade_preserves_custom_edits(self):
+        import hashlib
+        from unittest.mock import patch
+        import install
+        install.install(self.root)
+        hook = self.root / "skills/reposcope/approval.py"
+        hook.write_bytes(b"previous release")
+        previous = hashlib.sha256(hook.read_bytes()).hexdigest()
+        with patch.object(install, "PREVIOUS_APPROVAL", previous):
+            install.install(self.root)
+        self.assertEqual(hook.read_bytes(), SCRIPT.with_name("approval.py").read_bytes())
+        hook.write_bytes(b"my customization")
+        with self.assertRaises(ValueError):
+            install.install(self.root)
+        self.assertEqual(hook.read_bytes(), b"my customization")
