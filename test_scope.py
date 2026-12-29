@@ -99,3 +99,32 @@ class ScopeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             install.install(self.root)
         self.assertEqual((target / "SKILL.md").read_text(), "custom skill")
+
+    def test_exact_approval_hook(self):
+        from install import install
+        config = self.root / "personal config"
+        install(config)
+        install(config)
+        hooks = json.loads((config / "settings.json").read_text())["hooks"]
+        entry, = hooks["UserPromptSubmit"]
+        command = entry["hooks"][0]["command"]
+
+        def submit(prompt, **extra):
+            event = dict(hook_event_name="UserPromptSubmit", cwd=str(self.root), prompt=prompt)
+            event.update(extra)
+            return subprocess.check_output(["/bin/sh", "-c", command],
+                                           input=json.dumps(event), text=True)
+
+        for invalid in ["yes", "reposcope:pause", "example reposcope:pause docs",
+                        "reposcope:restore\nextra", "reposcope:pause docs; echo", "/reposcope"]:
+            self.assertEqual(submit(invalid), "")
+        self.assertEqual(submit("reposcope:pause docs", agent_id="nested"), "")
+        self.assertFalse(self.settings.exists())
+        submit("reposcope:pause docs slides")
+        self.assertEqual(self.call("status")["paused"], ["docs", "slides"])
+        submit("reposcope:pause code")
+        self.assertEqual(self.call("status")["paused"], ["code"])
+        self.assertIn("could not confirm", submit("reposcope:pause reposcope"))
+        self.assertEqual(self.call("status")["paused"], ["code"])
+        submit("reposcope:restore")
+        self.assertEqual(self.call("status")["paused"], [])

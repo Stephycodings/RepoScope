@@ -3,11 +3,13 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import tempfile
 
 SOURCE = Path(__file__).resolve().parent / ".claude"
-FILES = ("SKILL.md", "scope.py")
+FILES = ("SKILL.md", "scope.py", "approval.py")
+PREVIOUS_SKILL = "d85d8f508c9487e805aa57346524e79cce0035ef9f18736aa082cd6c69689f92"
 # Exact shipped files from the first release. Preserve local customizations.
 LEGACY = {
     "SKILL.md": "340f2e4d3f87e2c22c4b5d77d589d968c23ba64a6f62177ea7370cd469122a9d",
@@ -29,14 +31,27 @@ def install(config):
     reminder = json.loads((SOURCE / "settings.json").read_text())["hooks"]["SessionStart"][0]
     if reminder not in startup:
         startup.append(reminder)
+    approvals = data["hooks"].setdefault("UserPromptSubmit", [])
+    command = shlex.join(["python3", "-I", str(target.resolve() / "approval.py")])
+    approval = {"hooks": [{"type": "command", "command": command, "timeout": 5}]}
+    if approval not in approvals:
+        approvals.append(approval)
     if target.exists():
         for name in FILES:
             path = target / name
+            if name == "approval.py" and not path.exists() and not path.is_symlink():
+                continue
             if path.is_symlink() or not path.is_file():
                 raise ValueError(f"Unexpected file at {path}")
             current = path.read_bytes()
-            if current != (source / name).read_bytes() and hashlib.sha256(current).hexdigest() != LEGACY.get(name):
+            known = {LEGACY.get(name)}
+            if name == "SKILL.md":
+                known.add(PREVIOUS_SKILL)
+            if current != (source / name).read_bytes() and hashlib.sha256(current).hexdigest() not in known:
                 raise ValueError(f"Existing skill differs at {target}. Leaving it untouched.")
+        if not (target / "approval.py").exists():
+            with (target / "approval.py").open("xb") as f:
+                f.write((source / "approval.py").read_bytes())
         skill = target / "SKILL.md"
         updated = (source / "SKILL.md").read_bytes()
         if skill.read_bytes() != updated:

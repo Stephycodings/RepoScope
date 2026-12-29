@@ -26,4 +26,8 @@ Show the recommended local skills, complete proposed pause list, returning names
 
 Always request separate explicit approval before installing any skill, plugin, dependency or marketplace. Specify exact source, scope and relevant access. Approval of local changes never authorizes installation. Verify availability before counting a new skill as installed.
 
-Only after approval for a settings change, run `python3 "${CLAUDE_SKILL_DIR}/scope.py" status` from the project root. Respect all hooks and permissions. Stop on errors, conflicts or changed scope. Check existing overrides and reconfirm any revised plan. Run `python3 "${CLAUDE_SKILL_DIR}/scope.py" apply NAME ...` with the entire approved pause list, using literal names matching the helper format. Empty means restore all. Verify the returned state. Report only verified changes. A fresh session may be needed to clear loaded instructions. Continue the original task as approved.
+## Apply without the Bash tool
+
+Show the user the exact approval line to send as a standalone chat message, without a leading slash. For a selection use `reposcope:pause NAME NAME` with the full proposed pause list, replacing the previous list. For an empty list use `reposcope:restore`. Explain which names will return. Use only literal names containing letters, digits, underscores or hyphens. A generic yes does not run the approval hook. Never submit commands yourself.
+
+The global UserPromptSubmit hook handles that exact message. If you receive its outcome, report it briefly without repeating the operation. If no outcome arrives, do not assume a change, invoke Bash or edit settings. Explain that the global installer and enabled hooks are required. On conflicts stop and report the issue. Use the new selection from the next turn. Previously loaded instructions can remain in context. Do not reuse paused skills. Installation always needs a separate decision.

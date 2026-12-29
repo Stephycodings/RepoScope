@@ -28,26 +28,34 @@ cd RepoScope
 python3 install.py
 ```
 
-Start a fresh Claude Code session in your project root and describe the project. No slash command is required. To try RepoScope before installing it globally, open Claude Code in this trusted checkout with hooks enabled.
+Start a fresh Claude Code session in your project root and describe the project. No slash command is required. You can preview recommendations in this trusted checkout. Run the installer for the approval commands.
 
 | What you want | What to type in Claude Code |
 | --- | --- |
 | Start a project | “Build a dashboard for my cycling workouts.” |
 | Change focus | `/reposcope Now focus on accessibility testing` |
 | Compare online skills | “Find Claude Code skills for Playwright testing.” |
-| Undo RepoScope's pauses | `/reposcope restore` |
+| Preview a restore | `/reposcope restore` |
+| Apply a full pause list | `reposcope:pause slide-design wordpress` |
+| Restore all RepoScope pauses | `reposcope:restore` |
 | Check active skills | `/skills` |
+
+## Switch in the same conversation
+
+Send the exact approval line RepoScope proposes as a standalone message. No leading slash or backticks. For example, if you have two project skills called `layout` and `data`, send `reposcope:pause data` to focus on design. Later, send `reposcope:pause layout` to bring data back and pause layout. Each message replaces the entire pause list. A plain “yes” leaves settings unchanged.
+
+The approval line itself authorizes a local change, even without a proposal. Review names before sending. The helper accepts literal names and cannot check whether they are installed. Use the project root as your working directory. If you see no confirmation, check `/skills` before relying on a change.
 
 ## How it works
 
 1. **Kickoff.** A small shell command prints a reminder to Claude at session startup. Claude decides whether the conversation describes a new project. Routine maintenance should skip the review. If Claude misses a brief, use `/reposcope`.
 2. **Discovery.** Claude uses available web tools when a useful skill is missing. The [skill](.claude/skills/reposcope/SKILL.md) includes the discovery rules directly. A recommendation requires inspecting the original SKILL.md and a publisher README or plugin manifest, with links to both. Search snippets alone are insufficient. This checks documented capabilities and does not establish that running the code is safe. Ask to stay offline to skip searches. Claude's tool permissions still apply.
-3. **Approval.** RepoScope checks the local pause record using Glob and Read. It defers shell commands until you approve a settings change. Installation requires its own confirmation covering the source and scope. These are conversational safeguards. The Python helper applies changes directly if invoked by hand.
+3. **Approval.** RepoScope checks the local pause record using Glob and Read. A personal UserPromptSubmit hook runs a local Python helper to recognize exact approval messages. It ignores other messages and does not log or transmit prompts. The approval path uses no Claude Bash tool. Existing Bash protections remain active. Installation requires separate confirmation covering the source and scope. The Python helper applies changes directly if invoked by hand.
 4. **Restore.** RepoScope tracks the names it paused and removes those overrides when you restore. It stops if it detects conflicting local overrides.
 
 ## Files and limits
 
-The [installer](install.py) copies the skill to `~/.claude/skills/reposcope/` and merges a startup entry into `~/.claude/settings.json`. To upgrade from the first release, pull the changes and rerun `python3 install.py`. The installer recognizes unmodified first-release files by their SHA-256 digests, preserves custom guides and refuses to overwrite customized skill files. It respects `CLAUDE_CONFIG_DIR`. It uses only the Python standard library.
+The [installer](install.py) copies the skill to `~/.claude/skills/reposcope/` and merges startup and approval entries into `~/.claude/settings.json`. To upgrade, pull the changes and rerun `python3 install.py`. The installer recognizes unmodified earlier releases by their SHA-256 digests, preserves custom guides and refuses to overwrite customized skill files. It respects `CLAUDE_CONFIG_DIR`. It uses only the Python standard library.
 
 Each project's approved selection stays local. Keep these files out of version control.
 
@@ -56,9 +64,9 @@ Each project's approved selection stays local. Keep these files out of version c
 | `.claude/settings.local.json` | Claude Code visibility overrides |
 | `.claude/reposcope.local.json` | Names to restore on the next swap or reset |
 
-Settings must be strict JSON and may be reformatted. Avoid simultaneous edits. Marketplace plugin skills have separate controls. Newly installed skills remain available until reviewed. Start a fresh session to clear previously loaded instructions.
+Settings must be strict JSON and may be reformatted. Avoid simultaneous edits. Marketplace plugin skills have separate controls. Newly installed skills remain available until reviewed. In Claude Code 2.1.335, the next turn reflected changes to project skill invocation in a live test. Previously loaded instructions can remain in conversation history. Start a fresh session to clear that context.
 
-To uninstall, run `/reposcope restore` in affected projects first. Remove the RepoScope reminder from your personal `hooks.SessionStart` list and remove the personal `skills/reposcope` folder. Leave unrelated hooks intact.
+To uninstall, send `reposcope:restore` in affected projects first. Remove the RepoScope reminder from `hooks.SessionStart` and the entry pointing to `reposcope/approval.py` from `hooks.UserPromptSubmit` in your personal settings. Then remove the personal `skills/reposcope` folder. Leave unrelated hooks intact.
 
 ## Development
 
