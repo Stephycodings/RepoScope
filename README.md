@@ -14,7 +14,8 @@ An illustrative kickoff with sample skill names might look like this.
 > **Pause here** `slide-design`, `wordpress` and `spreadsheet-import`.<br>
 > **Missing** I couldn't find an installed skill for iOS end-to-end testing. I couldn't verify a public candidate from its source files, so I'm leaving it off the shortlist.<br>
 >
-> Apply the local selection, adjust it, or leave everything active?
+> RepoScope pause list: slide-design wordpress spreadsheet-import<br>
+> Apply this selection? Reply yes to approve.
 
 Online recommendations include source links, fit and caveats. **Installing anything requires separate approval.**
 
@@ -35,6 +36,7 @@ Start a fresh Claude Code session in your project root and describe the project.
 | Start a project | “Build a dashboard for my cycling workouts.” |
 | Change focus | `/reposcope Now focus on accessibility testing` |
 | Compare online skills | “Find Claude Code skills for Playwright testing.” |
+| Approve the displayed selection | `yes` |
 | Preview a restore | `/reposcope restore` |
 | Apply a full pause list | `reposcope:pause slide-design wordpress` |
 | Restore all RepoScope pauses | `reposcope:restore` |
@@ -42,9 +44,11 @@ Start a fresh Claude Code session in your project root and describe the project.
 
 ## Switch in the same conversation
 
-Send the exact approval line RepoScope proposes as a standalone message. No leading slash or backticks. For example, if you have two project skills called `layout` and `data`, send `reposcope:pause data` to focus on design. Later, send `reposcope:pause layout` to bring data back and pause layout. Each message replaces the entire pause list. A plain “yes” leaves settings unchanged.
+Review the proposed pause list, then reply **yes** on its own. Capitalization and surrounding spaces are fine. To adjust the list, describe the change instead. Wait for the revised proposal before approving. This applies only to project skill visibility. Installation requires a separate decision.
 
-The approval line itself authorizes a local change, even without a proposal. Review names before sending. The helper accepts literal names and cannot check whether they are installed. Use the project root as your working directory. If you see no confirmation, check `/skills` before relying on a change.
+RepoScope recognizes a specific two-line footer at the end of Claude’s reply. The next prompt must arrive in the same session and project within 10 minutes, with unchanged local skill overrides and pause state. Any other reply discards the proposal. If you see no confirmation, ask for a fresh proposal or check `/skills`.
+
+The explicit commands still work without a pending proposal. Send `reposcope:pause data` to focus on layout, then `reposcope:pause layout` to bring data back and pause layout. Each selection replaces the entire list. Use `reposcope:restore` to clear it. Verify names first, since the helper cannot confirm every skill is installed.
 
 ### Synced skills
 
@@ -56,7 +60,7 @@ The hook checks standard personal and project skill folders and command filename
 
 1. **Kickoff.** A small shell command prints a reminder to Claude at session startup. Claude decides whether the conversation describes a new project. Routine maintenance should skip the review. If Claude misses a brief, use `/reposcope`.
 2. **Discovery.** Claude uses available web tools when a useful skill is missing. The [skill](.claude/skills/reposcope/SKILL.md) includes the discovery rules directly. A recommendation requires inspecting the original SKILL.md and a publisher README or plugin manifest, with links to both. Search snippets alone are insufficient. This checks documented capabilities and does not establish that running the code is safe. Ask to stay offline to skip searches. Claude's tool permissions still apply.
-3. **Approval.** RepoScope checks the local pause record using Glob and Read. A personal UserPromptSubmit hook runs a local Python helper to recognize exact approval messages. Only exact approval messages change settings. On ordinary turns in a scoped project, the hook checks the pause record against local overrides and supplies a reminder containing the confirmed paused skill names. It does not copy your prompt or skill bodies into that reminder, log them or send them to an external service. The approval path uses no Claude Bash tool. Existing Bash protections remain active. Installation requires separate confirmation covering the source and scope. The Python helper applies changes directly if invoked by hand.
+3. **Approval.** RepoScope checks the local pause record using Glob and Read. A [Stop hook](https://code.claude.com/docs/en/hooks#stop) reads the final reply locally and records only the proposed names, project directory, timestamp and a fingerprint of the selection in a per-session file under `~/.claude/reposcope-pending/`. The UserPromptSubmit hook consumes it on the next message. An abandoned file can remain on disk after expiry, but cannot authorize a change. Only exact approval messages change settings. On ordinary turns in a scoped project, the hook checks the pause record against local overrides and supplies a reminder containing the confirmed paused skill names. It does not copy your prompt or skill bodies into that reminder, log them or send them to an external service. The approval path uses no Claude Bash tool. Existing Bash protections remain active. Installation requires separate confirmation covering the source and scope. The Python helper applies changes directly if invoked by hand.
 4. **Restore.** RepoScope tracks the names it paused and removes those overrides when you restore. It stops if it detects conflicting local overrides.
 
 ## Files and limits
@@ -78,7 +82,7 @@ Claude Code [keeps loaded skill text in context](https://code.claude.com/docs/en
 
 This is a behavioral safeguard. It cannot erase history, guarantee compliance or undo a previous tool action. For strict separation, start a clean conversation after applying your selection.
 
-To uninstall, send `reposcope:restore` in affected projects first. Remove the RepoScope reminder from `hooks.SessionStart` and the entry pointing to `reposcope/approval.py` from `hooks.UserPromptSubmit` in your personal settings. Then remove the personal `skills/reposcope` folder. Leave unrelated hooks intact.
+To uninstall, send `reposcope:restore` in affected projects first. Remove the RepoScope reminder from `hooks.SessionStart` and the entry pointing to `reposcope/approval.py` from both `hooks.UserPromptSubmit` and `hooks.Stop` in your personal settings. Then remove the personal `skills/reposcope` folder. Leave unrelated hooks intact.
 
 ## Development
 

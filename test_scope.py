@@ -216,3 +216,65 @@ class ScopeTests(unittest.TestCase):
         self.assertIn("Ambiguous", submit("pdf"))
         self.assertEqual(self.settings.read_bytes(), saved)
         self.assertIn("could not confirm", submit("anthropic-skills:reposcope"))
+
+    def approval_session(self):
+        from install import install
+        config = self.root / "personal"
+        install(config)
+        install(config)
+        hooks = json.loads((config / "settings.json").read_text())["hooks"]
+        self.assertEqual(len(hooks["Stop"]), 1)
+
+        def send(text, session="first", project=None, stop=False, **extra):
+            kind = "Stop" if stop else "UserPromptSubmit"
+            event = dict(hook_event_name=kind, session_id=session, cwd=str(project or self.root))
+            event["last_assistant_message" if stop else "prompt"] = text
+            event.update(extra)
+            command = hooks[kind][0]["hooks"][0]["command"]
+            return subprocess.check_output(["/bin/sh", "-c", command],
+                                           input=json.dumps(event), text=True)
+        return send
+
+    def test_yes_swap_restore_and_one_use(self):
+        send = self.approval_session()
+        question = "\nApply this selection? Reply yes to approve."
+        send("Keep Excel.\nRepoScope pause list: pdf" + question, stop=True)
+        self.assertFalse(self.settings.exists())
+        self.assertEqual(send("yes", session="other"), "")
+        self.assertIn("saved", send(" Yes "))
+        self.assertEqual(self.call("status")["paused"], ["pdf"])
+        self.assertNotIn("saved", send("yes"))
+        send("RepoScope pause list: xlsx" + question, stop=True)
+        send("yes")
+        self.assertEqual(self.call("status")["paused"], ["xlsx"])
+        send("RepoScope restore all" + question, stop=True)
+        send("yes")
+        self.assertEqual(self.call("status")["paused"], [])
+        self.assertEqual(send("yes"), "")
+
+    def test_unrelated_or_stale_yes(self):
+        send = self.approval_session()
+        proposal = "RepoScope pause list: pdf\nApply this selection? Reply yes to approve."
+        for answer in ("no", "yes please", "adjust", "other"):
+            send(proposal, stop=True)
+            send(answer)
+            self.assertEqual(send("yes"), "")
+        for unrelated in ("Install it?", proposal + "\nAnything else?", proposal + "\n" + proposal):
+            send(proposal, stop=True)
+            send(unrelated, stop=True)
+            self.assertEqual(send("yes"), "")
+        send(proposal, stop=True, agent_id="child")
+        self.assertEqual(send("yes"), "")
+        send(proposal, stop=True)
+        self.assertIn("expired", send("yes", project=self.root / "personal"))
+        send(proposal, stop=True)
+        pending, = (self.root / "personal/reposcope-pending").glob("*.json")
+        data = json.loads(pending.read_text())
+        data["time"] = 0
+        pending.write_text(json.dumps(data))
+        self.assertIn("expired", send("yes"))
+        self.assertFalse(self.settings.exists())
+        send(proposal, stop=True)
+        self.call("apply", "docs")
+        self.assertIn("project changed", send("yes"))
+        self.assertEqual(self.call("status")["paused"], ["docs"])

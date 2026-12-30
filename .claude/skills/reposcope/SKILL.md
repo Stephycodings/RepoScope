@@ -16,7 +16,7 @@ Match required outputs and stack. Prefer zero to three specific skills with dist
 - Separate the current deliverable from any limits on what to review. A format mentioned only as a review option or future phase is not a current deliverable. If the user restricts review to certain formats, never add unrelated names to the pause list. Preserve earlier pauses outside the review. Check the proposed names against the original request before replying.
 - Claude Code reserves the exact prefix `anthropic-skills:` for skills synced from claude.ai. Classify these automatically as synced, even when the list looks like plugin names. Use the full name for invocation and its short name after the colon for project visibility. For example, `anthropic-skills:pdf` maps to `pdf`. Keep the same mapping when reading the paused list. A previously paused skill can return even though it is missing from the active list.
 - Keep confirmed project and personal skills under their ordinary names. Leave other namespaces (including marketplace plugins), built-ins and uncertain or conflicting names alone. Never strip an arbitrary plugin prefix. If a short name is also a separate local skill or command, flag the collision and skip that change.
-- Recommend pausing confirmed, unneeded synced skills within the requested scope. On a phase change, compare the new deliverable to the saved pause list, bring back skills needed now and pause the ones no longer needed. Do not ask the user to identify skill sources or translate names. Give exactly one standalone approval line with the complete new short-name list. If the user only asks for a recommendation, wait for their approval before making changes.
+- Recommend pausing confirmed, unneeded synced skills within the requested scope. On a phase change, compare the new deliverable to the saved pause list, bring back skills needed now and pause the ones no longer needed. Do not ask the user to identify skill sources or translate names. Use the approval footer below with the complete new short-name list. If the user only asks for a recommendation, wait for their approval before making changes.
 
 ## Verify online candidates
 
@@ -33,8 +33,13 @@ Show the recommended local skills, complete proposed pause list, returning names
 
 Always request separate explicit approval before installing any skill, plugin, dependency or marketplace. Specify exact source, scope and relevant access. Approval of local changes never authorizes installation. Verify availability before counting a new skill as installed.
 
-## Apply without the Bash tool
+## Approve with yes
 
-Show the user the exact approval line to send as a standalone chat message, without a leading slash. For a selection use `reposcope:pause NAME NAME` with the full proposed pause list, replacing the previous list. For an empty list use `reposcope:restore`. Explain which names will return. Use only literal names containing letters, digits, underscores or hyphens. A generic yes does not run the approval hook. Never submit commands yourself.
+When proposing a local change, end your reply with exactly these two plain text lines. Replace the example names with the full new pause list in short-name form, separated by single spaces. Do not use bullets, quotes, code formatting or extra text after them.
 
-The global UserPromptSubmit hook handles that exact message. If you receive its outcome, report it briefly without repeating the operation. If no outcome arrives, do not assume a change, invoke Bash or edit settings. Explain that the global installer and enabled hooks are required. On conflicts stop and report the issue. Use the new selection from the next turn. Previously loaded instructions can remain in context. Do not reuse paused skills. Installation always needs a separate decision.
+RepoScope pause list: pdf pptx
+Apply this selection? Reply yes to approve.
+
+To clear all pauses, use the exact first line "RepoScope restore all" instead. State which skills return above the footer. Ask only this one question. Do not include the footer in examples, informational answers, cancellation, installation requests, or when there is no change. If the user adjusts the selection, present the revised proposal and ask again. Never submit an approval yourself.
+
+The global hooks handle a standalone yes as the next reply within 10 minutes. Report the hook's result briefly. Do not claim success without it, repeat the operation, use Bash or edit settings. If no confirmation arrives, offer a fresh proposal or the explicit fallback command (reposcope:pause followed by the full list, or reposcope:restore). On conflict, review the current state first. Approval applies only to this project's selection. Never install anything on that basis. Do not reuse paused instructions.

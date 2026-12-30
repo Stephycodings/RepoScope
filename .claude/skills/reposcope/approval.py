@@ -1,5 +1,7 @@
 """Handle literal user approvals from Claude Code's UserPromptSubmit event."""
+import hashlib
 import json
+import time
 import os
 from pathlib import Path
 import re
@@ -7,7 +9,7 @@ import sys
 
 # Under python -I only the installed helper directory should supply scope.py.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from scope import scope
+from scope import scope, validate, write
 
 
 def boundary(paused, resumed):
@@ -50,8 +52,65 @@ def resolve_names(directory, names):
     return sorted(resolved)
 
 
+FOOTER = re.compile(
+    r"^(RepoScope pause list:(?: [A-Za-z0-9_-]+)+|RepoScope restore all)\n"
+    r"Apply this selection\? Reply yes to approve\.\Z", re.MULTILINE
+)
+TTL = 600
+
+
+def pending_path(event):
+    session = event.get("session_id")
+    if not session:
+        return None
+    folder = Path(__file__).resolve().parents[2] / "reposcope-pending"
+    if folder.is_symlink():
+        return None
+    return folder / (hashlib.sha256(session.encode()).hexdigest() + ".json")
+
+
+def fingerprint(directory):
+    state = json.dumps(scope(directory), sort_keys=True)
+    return hashlib.sha256(state.encode()).hexdigest()
+
+
+def remember(event, directory, path):
+    if path is None:
+        return
+    path.unlink(missing_ok=True)
+    text = (event.get("last_assistant_message") or "").rstrip()
+    match = FOOTER.search(text)
+    if not match or text.count("Apply this selection? Reply yes to approve.") != 1:
+        return
+    names = match[1].split()[3:] if match[1].startswith("RepoScope pause") else []
+    validate(names)
+    path.parent.mkdir(mode=0o700, exist_ok=True)
+    write(path, {"root": str(directory.resolve()), "names": names,
+                 "time": time.time(), "state": fingerprint(directory)})
+
+
+def consume(path, directory, prompt):
+    if path is None or not path.exists() or path.is_symlink():
+        return None
+    # Only the next message may approve. A concurrent reader must win unlink.
+    try:
+        data = path.read_bytes()
+        path.unlink()
+    except FileNotFoundError:
+        return None
+    if prompt.strip().lower() != "yes":
+        return None
+    proposal = json.loads(data)
+    if (proposal.get("root") != str(directory.resolve())
+            or not 0 <= time.time() - proposal["time"] <= TTL
+            or proposal["state"] != fingerprint(directory)):
+        raise ValueError("Proposal expired or project changed. Request a new selection.")
+    validate(proposal["names"])
+    return proposal["names"]
+
+
 def handle(event):
-    if event.get("hook_event_name") != "UserPromptSubmit" or event.get("agent_id"):
+    if event.get("hook_event_name") not in ("Stop", "UserPromptSubmit") or event.get("agent_id"):
         return
     prompt = event.get("prompt", "")
     if prompt == "reposcope:restore":
@@ -65,6 +124,13 @@ def handle(event):
     try:
         if not directory.is_absolute() or not directory.is_dir():
             raise ValueError("Invalid project directory")
+        path = pending_path(event)
+        if event["hook_event_name"] == "Stop":
+            remember(event, directory, path)
+            return
+        approved = consume(path, directory, prompt)
+        if approved is not None:
+            names = approved
         if names is None and not (directory / ".claude/reposcope.local.json").exists():
             return
         before = scope(directory)
@@ -87,7 +153,9 @@ def handle(event):
         context = boundary(result["paused"], resumed)
         message = "RepoScope saved the local pause list: " + (", ".join(result["paused"]) or "(none)")
     except (ValueError, OSError) as exc:
-        if names is None:
+        if event["hook_event_name"] == "Stop":
+            return {"systemMessage": "RepoScope could not save the proposal. Check /skills."}
+        if names is None and prompt.strip().lower() != "yes":
             return {"systemMessage": "RepoScope could not verify the pause list. Check /skills."}
         message = f"RepoScope could not confirm the change: {exc}"
     return {"systemMessage": message, "hookSpecificOutput": {

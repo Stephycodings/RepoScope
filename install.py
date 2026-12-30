@@ -37,6 +37,9 @@ def install(config):
     approval = {"hooks": [{"type": "command", "command": command, "timeout": 5}]}
     if approval not in approvals:
         approvals.append(approval)
+    stops = data["hooks"].setdefault("Stop", [])
+    if approval not in stops:
+        stops.append(approval)
     if target.exists():
         for name in FILES:
             path = target / name
@@ -47,8 +50,10 @@ def install(config):
             current = path.read_bytes()
             known = {LEGACY.get(name)}
             if name == "SKILL.md":
+                known.add("c0ab4b08535ec54e026e364721bc3440a8616c3c962464995fd3240e446dc40e")
                 known.update((PREVIOUS_SKILL, "66e3946797c89de1f53369fbef6d1f02992e0837fab180e304dd3ff5e6c904a8"))
             if name == "approval.py":
+                known.add("611cd329649b741cca6603cab04e10009fe7670b6a766f37e415257dbdc937f6")
                 known.update((PREVIOUS_APPROVAL, "42b6da0557593f80ff2d95dbdd95bf9b1edb2f3054a67b3eac8953c77d0181ba"))
             if current != (source / name).read_bytes() and hashlib.sha256(current).hexdigest() not in known:
                 raise ValueError(f"Existing skill differs at {target}. Leaving it untouched.")
