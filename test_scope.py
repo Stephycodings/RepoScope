@@ -278,3 +278,29 @@ class ScopeTests(unittest.TestCase):
         self.call("apply", "docs")
         self.assertIn("project changed", send("yes"))
         self.assertEqual(self.call("status")["paused"], ["docs"])
+
+    def test_keep_exceptions(self):
+        send = self.approval_session()
+        proposal = "RepoScope pause list: pdf pptx xlsx\nApply this selection? Reply yes to approve."
+        send(proposal, stop=True)
+        self.assertIn("Excluded from pausing: pdf", send("yes, but keep the PDF skill active"))
+        self.assertEqual(self.call("status")["paused"], ["pptx", "xlsx"])
+        send(proposal, stop=True)
+        send("YES but keep Excel and PowerPoint enabled.")
+        self.assertEqual(self.call("status")["paused"], ["pdf"])
+        send(proposal, stop=True)
+        send("yes, keep anthropic-skills:pdf, xlsx, and pptx active")
+        self.assertEqual(self.call("status")["paused"], [])
+        self.assertEqual(send("yes, but keep pdf"), "")
+
+    def test_keep_rejects_partial_and_ambiguous_requests(self):
+        send = self.approval_session()
+        self.call("apply", "old")
+        saved = self.settings.read_bytes()
+        for phrase in ("PDF and missing", "Excel", "PDF active and install something",
+                       "pdf but disable pptx", "pdf?", "plugin:pdf"):
+            send("RepoScope pause list: pdf pptx excel xlsx\nApply this selection? Reply yes to approve.", stop=True)
+            self.assertIn("could not confirm", send("yes, but keep " + phrase))
+            self.assertNotIn("saved", send("yes"))
+            self.assertEqual(self.settings.read_bytes(), saved)
+        self.assertEqual(self.call("status")["paused"], ["old"])

@@ -37,6 +37,7 @@ Start a fresh Claude Code session in your project root and describe the project.
 | Change focus | `/reposcope Now focus on accessibility testing` |
 | Compare online skills | “Find Claude Code skills for Playwright testing.” |
 | Approve the displayed selection | `yes` |
+| Approve with an exception | `yes, but keep the PDF skill active` |
 | Preview a restore | `/reposcope restore` |
 | Apply a full pause list | `reposcope:pause slide-design wordpress` |
 | Restore all RepoScope pauses | `reposcope:restore` |
@@ -44,7 +45,17 @@ Start a fresh Claude Code session in your project root and describe the project.
 
 ## Switch in the same conversation
 
-Review the proposed pause list, then reply **yes** on its own. Capitalization and surrounding spaces are fine. To adjust the list, describe the change instead. Wait for the revised proposal before approving. This applies only to project skill visibility. Installation requires a separate decision.
+Review the proposed pause list. Reply **yes** to apply it as shown, or keep selected skills active in the same reply. For example, given a proposed pause list of `pdf pptx xlsx`:
+
+| Your reply | Skills RepoScope pauses |
+| --- | --- |
+| `yes` | PDF, PowerPoint and Excel |
+| `yes, but keep the PDF skill active` | PowerPoint and Excel |
+| `yes, keep PDF and Excel enabled` | PowerPoint |
+
+Use names from the proposed list. Matching ignores case and accepts Excel for `xlsx`, Word for `docx` and PowerPoint for `pptx` when unambiguous. You can also use a full synced name like `anthropic-skills:pdf`. Keeping every proposed skill clears RepoScope's pauses. Exceptions apply to this selection only.
+
+If a requested exception is unclear, matches multiple names or falls outside the proposed list, RepoScope leaves settings unchanged. Ask for a fresh proposal for other adjustments. Installation requires a separate decision.
 
 RepoScope recognizes a specific two-line footer at the end of Claude’s reply. The next prompt must arrive in the same session and project within 10 minutes, with unchanged local skill overrides and pause state. Any other reply discards the proposal. If you see no confirmation, ask for a fresh proposal or check `/skills`.
 

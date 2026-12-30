@@ -89,6 +89,35 @@ def remember(event, directory, path):
                  "time": time.time(), "state": fingerprint(directory)})
 
 
+KEEP = re.compile(
+    r"yes,? (?:but )?keep (.+?)(?: (?:active|enabled|on))?[.!]?"
+)
+ALIASES = {"excel": "xlsx", "powerpoint": "pptx", "word": "docx"}
+
+
+def exceptions(reply, proposed):
+    """Match all exceptions to displayed keys before applying any change."""
+    if reply == "yes":
+        return set()
+    match = KEEP.fullmatch(reply)
+    if not match:
+        raise ValueError("Please clarify which proposed skills to keep active.")
+    kept = set()
+    for phrase in re.split(r" *, *(?:and )?| and ", match[1]):
+        item = re.fullmatch(r"(?:the )?`?((?:anthropic-skills:)?[a-z0-9_-]+)`?(?: skills?)?", phrase)
+        if not item:
+            raise ValueError("Please clarify which proposed skills to keep active.")
+        token = item[1]
+        keys = {token.removeprefix(SYNC_PREFIX)}
+        if token in ALIASES:
+            keys.add(ALIASES[token])
+        matches = {name for name in proposed if name.lower() in keys}
+        if len(matches) != 1:
+            raise ValueError("Each exception must identify one skill in the proposed pause list.")
+        kept.update(matches)
+    return kept
+
+
 def consume(path, directory, prompt):
     if path is None or not path.exists() or path.is_symlink():
         return None
@@ -98,7 +127,8 @@ def consume(path, directory, prompt):
         path.unlink()
     except FileNotFoundError:
         return None
-    if prompt.strip().lower() != "yes":
+    reply = re.sub(r"[ \t]+", " ", prompt.strip().lower())
+    if reply != "yes" and not re.match(r"yes,? (?:but )?keep ", reply):
         return None
     proposal = json.loads(data)
     if (proposal.get("root") != str(directory.resolve())
@@ -106,7 +136,8 @@ def consume(path, directory, prompt):
             or proposal["state"] != fingerprint(directory)):
         raise ValueError("Proposal expired or project changed. Request a new selection.")
     validate(proposal["names"])
-    return proposal["names"]
+    kept = exceptions(reply, proposal["names"])
+    return [name for name in proposal["names"] if name not in kept], sorted(kept)
 
 
 def handle(event):
@@ -128,9 +159,10 @@ def handle(event):
         if event["hook_event_name"] == "Stop":
             remember(event, directory, path)
             return
+        kept = []
         approved = consume(path, directory, prompt)
         if approved is not None:
-            names = approved
+            names, kept = approved
         if names is None and not (directory / ".claude/reposcope.local.json").exists():
             return
         before = scope(directory)
@@ -142,6 +174,10 @@ def handle(event):
                 "hookEventName": "UserPromptSubmit",
                 "additionalContext": boundary(paused, [])
             }}
+        resolve_names(directory, kept)
+        restricted = set(before["otherLocalOverrides"])
+        if any(key in restricted or SYNC_PREFIX + key in restricted for key in kept):
+            raise ValueError("An existing override controls a requested skill. Check /skills.")
         names = resolve_names(directory, names)
         qualified = {SYNC_PREFIX + name for name in names}
         if qualified.intersection(before["otherLocalOverrides"]):
@@ -152,10 +188,12 @@ def handle(event):
         resumed = sorted(set(before["paused"]) - set(names))
         context = boundary(result["paused"], resumed)
         message = "RepoScope saved the local pause list: " + (", ".join(result["paused"]) or "(none)")
+        if kept:
+            message += ". Excluded from pausing: " + ", ".join(kept)
     except (ValueError, OSError) as exc:
         if event["hook_event_name"] == "Stop":
             return {"systemMessage": "RepoScope could not save the proposal. Check /skills."}
-        if names is None and prompt.strip().lower() != "yes":
+        if names is None and not prompt.strip().lower().startswith("yes"):
             return {"systemMessage": "RepoScope could not verify the pause list. Check /skills."}
         message = f"RepoScope could not confirm the change: {exc}"
     return {"systemMessage": message, "hookSpecificOutput": {
