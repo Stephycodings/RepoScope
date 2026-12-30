@@ -12,9 +12,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from scope import scope, validate, write
 
 
-def boundary(paused, resumed):
+def boundary(paused, resumed, pinned):
     """Describe current scope without copying any skill body or user prompt."""
     parts = ["RepoScope project selection for this turn. This replaces earlier pause lists."]
+    if pinned:
+        parts.append("Always keep available in this project: " + ", ".join(pinned) +
+                     ". Exclude these from every proposed pause list. Availability does not require invocation.")
     if paused:
         parts.append(
             "Paused skills: " + ", ".join(paused) + ". "
@@ -90,7 +93,7 @@ def remember(event, directory, path):
 
 
 ALIASES = {"excel": "xlsx", "powerpoint": "pptx", "word": "docx"}
-ACTION = re.compile(r"yes,? (?:but )?(?=(?:keep|pause) )")
+ACTION = re.compile(r"yes,? (?:but )?(?=(?:always keep|keep|pause) )")
 
 
 def installed_names(directory):
@@ -124,26 +127,34 @@ def match_list(text, candidates, synced=None):
 def adjust(reply, proposed, directory):
     """Validate both clauses before the caller writes a single selection."""
     if reply == "yes":
-        return proposed, []
+        return proposed, [], []
     body = ACTION.sub("", reply, count=1).removesuffix(".").removesuffix("!")
-    clauses = re.split(r"(?:, (?:and )?| and )(?=(?:keep|pause) )", body)
+    clauses = re.split(r"(?:, (?:and )?| and )(?=(?:always keep|keep|pause) )", body)
     actions = {}
     for clause in clauses:
-        verb, _, text = clause.partition(" ")
-        if verb not in ("keep", "pause") or verb in actions:
+        if clause.startswith("always keep "):
+            verb, text = "always", clause[len("always keep "):].removesuffix(" for this project")
+        else:
+            verb, _, text = clause.partition(" ")
+        if verb not in ("keep", "pause", "always") or verb in actions:
             raise ValueError("Use one keep list and one pause list.")
-        if verb == "keep":
+        if verb == "always":
+            local, synced = installed_names(directory)
+            text = re.sub(r" (?:active|enabled|on)$", "", text)
+            actions[verb] = match_list(text, set(proposed) | local | synced, synced)
+        elif verb == "keep":
             text = re.sub(r" (?:active|enabled|on)$", "", text)
             actions[verb] = match_list(text, proposed)
         else:
             local, synced = installed_names(directory)
             actions[verb] = match_list(text.removesuffix(" too"), local | synced, synced)
-    kept = actions.get("keep", set())
+    permanent = actions.get("always", set())
+    kept = actions.get("keep", set()) | permanent
     added = actions.get("pause", set())
     validate(added)
     if {n.lower() for n in kept} & {n.lower() for n in added}:
         raise ValueError("The same skill cannot be kept and paused.")
-    return sorted((set(proposed) - kept) | added), sorted(kept)
+    return sorted((set(proposed) - kept) | added), sorted(kept), sorted(permanent)
 
 
 def consume(path, directory, prompt):
@@ -186,20 +197,31 @@ def handle(event):
         if event["hook_event_name"] == "Stop":
             remember(event, directory, path)
             return
-        kept = []
+        kept, permanent = [], []
         approved = consume(path, directory, prompt)
         if approved is not None:
-            names, kept = approved
+            names, kept, permanent = approved
+        forget = re.fullmatch(r"reposcope:forget ([A-Za-z0-9_-]+)", prompt)
+        if forget:
+            before = scope(directory)
+            remove = match_list(forget[1].lower(), before["alwaysKeep"])
+            result = scope(directory, before["paused"], forget=remove)
+            message = "RepoScope removed the always-keep preference for " + ", ".join(remove)
+            return {"systemMessage": message, "hookSpecificOutput": {
+                "hookEventName": "UserPromptSubmit",
+                "additionalContext": boundary(result["paused"], [], result["alwaysKeep"]) +
+                message + ". Availability is unchanged. Confirm briefly."
+            }}
         if names is None and not (directory / ".claude/reposcope.local.json").exists():
             return
         before = scope(directory)
         if names is None:
             paused = sorted(set(before["paused"]) - set(before["conflicts"]))
-            if not paused:
+            if not paused and not before["alwaysKeep"]:
                 return
             return {"hookSpecificOutput": {
                 "hookEventName": "UserPromptSubmit",
-                "additionalContext": boundary(paused, [])
+                "additionalContext": boundary(paused, [], before["alwaysKeep"])
             }}
         resolve_names(directory, kept)
         restricted = set(before["otherLocalOverrides"])
@@ -209,18 +231,20 @@ def handle(event):
         qualified = {SYNC_PREFIX + name for name in names}
         if qualified.intersection(before["otherLocalOverrides"]):
             raise ValueError("Existing qualified override. Check /skills.")
-        result = scope(directory, names)
+        result = scope(directory, names, keep=permanent)
         if result["conflicts"] or set(result["paused"]) != set(names):
             raise ValueError("Could not verify saved selection")
         resumed = sorted(set(before["paused"]) - set(names))
-        context = boundary(result["paused"], resumed)
+        context = boundary(result["paused"], resumed, result["alwaysKeep"])
         message = "RepoScope saved the local pause list: " + (", ".join(result["paused"]) or "(none)")
+        if result["alwaysKeep"]:
+            message += ". Always keep in this project: " + ", ".join(result["alwaysKeep"])
         if kept:
             message += ". Excluded from pausing: " + ", ".join(kept)
     except (ValueError, OSError) as exc:
         if event["hook_event_name"] == "Stop":
             return {"systemMessage": "RepoScope could not save the proposal. Check /skills."}
-        if names is None and not prompt.strip().lower().startswith("yes"):
+        if names is None and not prompt.strip().lower().startswith(("yes", "reposcope:forget")):
             return {"systemMessage": "RepoScope could not verify the pause list. Check /skills."}
         message = f"RepoScope could not confirm the change: {exc}"
     return {"systemMessage": message, "hookSpecificOutput": {

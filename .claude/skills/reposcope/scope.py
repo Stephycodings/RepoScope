@@ -32,7 +32,7 @@ def validate(names):
             raise ValueError(f"Unsupported skill name: {name!r}")
 
 
-def scope(root, requested=None):
+def scope(root, requested=None, *, keep=(), forget=()):
     directory = root / ".claude"
     if directory.is_symlink():
         raise ValueError("Refusing symlinked .claude directory")
@@ -43,21 +43,30 @@ def scope(root, requested=None):
     if not isinstance(overrides, dict):
         raise ValueError("Invalid skillOverrides")
     saved = read(state)
-    if state.exists() and (set(saved) != {"paused"} or not isinstance(saved["paused"], list)):
+    if state.exists() and (set(saved) - {"paused", "alwaysKeep"} or not isinstance(saved.get("paused"), list)
+                           or not isinstance(saved.get("alwaysKeep", []), list)):
         raise ValueError("Unrecognized RepoScope state")
     previous = saved.get("paused", [])
     validate(previous)
     paused = set(previous)
+    validate(saved.get("alwaysKeep", []))
+    pinned = set(saved.get("alwaysKeep", []))
     conflicts = {n for n in paused if overrides.get(n) != "off"}
     if requested is None:
-        return {"paused": sorted(paused), "conflicts": sorted(conflicts),
+        return {"paused": sorted(paused), "alwaysKeep": sorted(pinned), "conflicts": sorted(conflicts),
                 "otherLocalOverrides": {k: v for k, v in overrides.items() if k not in paused}}
     validate(requested)
     wanted = set(requested)
+    validate(keep)
+    validate(forget)
+    preferences = (pinned | set(keep)) - set(forget)
+    protected = {n.lower() for n in preferences}
+    if any(n.lower() in protected for n in wanted):
+        raise ValueError("A skill is always kept in this project. Use reposcope:forget NAME first.")
     conflicts.update((wanted - paused).intersection(overrides))
     if conflicts:
         raise ValueError(f"Local overrides conflict for {sorted(conflicts)}. No changes made.")
-    if wanted == paused:
+    if wanted == paused and preferences == pinned:
         return scope(root)
     for name in paused - wanted:
         del overrides[name]
@@ -67,19 +76,22 @@ def scope(root, requested=None):
     else:
         config.pop("skillOverrides", None)
     directory.mkdir(exist_ok=True)
-    # Keep a recovery record if the settings write fails.
-    if wanted:
-        write(state, {"paused": sorted(wanted)})
+    record = {"paused": sorted(wanted)}
+    if preferences:
+        record["alwaysKeep"] = sorted(preferences)
+    if wanted or preferences:
+        write(state, record)
     try:
-        write(settings, config)
+        if wanted != paused:
+            write(settings, config)
     except OSError:
-        if wanted:
+        if wanted or preferences:
             if saved:
                 write(state, saved)
             else:
                 state.unlink()
         raise
-    if not wanted:
+    if not wanted and not preferences:
         state.unlink()
     return scope(root)
 
