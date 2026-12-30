@@ -1,21 +1,28 @@
 # RepoScope
 
-**Start a Claude Code project with a shortlist of skills that fit the work.**
+**Tell Claude Code what you want to build. RepoScope helps you find the skills for it.**
 
-Describe what you want to build. RepoScope reviews the skills Claude can see, searches online for missing capabilities, and asks which skills to keep active in the project. You can switch the selection later without uninstalling anything.
+RepoScope recommends skills you already have and explains where each fits. When your project needs a capability your installed skills don’t cover, it searches public sources for candidates and shows you the evidence. You decide what to use and what to install.
 
 ## Short demo
 
-Try these four messages in one Claude Code conversation after [installing RepoScope](#quick-start). Start in a fresh project with the Excel, PDF and PowerPoint skills available. This example follows a live-tested workflow.
+After [installing RepoScope](#quick-start), start a fresh Claude Code conversation and try this brief:
 
-| Send this message | What happens |
+> I get a sales workbook every month. I want a one-page PDF for the team and a Power BI model with DAX measures. Which skills would you use?
+
+In a live test of this workflow, RepoScope found two matches locally and one gap:
+
+| Project need | What RepoScope found |
 | --- | --- |
-| “I’m starting a project to build an Excel workbook. Review only Excel, PDF and PowerPoint. Propose a selection before implementation.” | RepoScope recommends Excel and proposes pausing PDF and PowerPoint. |
-| “Yes, but always keep PDF active for this project.” | PowerPoint pauses. RepoScope saves PDF as a project preference. |
-| “Switch to a PowerPoint presentation. Recommend a revised selection.” | RepoScope proposes bringing PowerPoint back and pausing Excel. |
-| “Yes.” | PowerPoint and PDF are available. Excel is paused. |
+| Check the monthly workbooks | The installed Excel skill (`xlsx`) could inspect sheet layouts, column types and changes between months. |
+| Create the one-page report | The installed PDF skill (`pdf`) could generate the report. |
+| Model the data in Power BI | The installed shortlist lacked DAX and TMDL coverage. RepoScope searched online and surfaced Microsoft’s `semantic-model-authoring` skill. |
 
-Type `/skills` to inspect the result. To clean up the demo, send `reposcope:restore`, then `reposcope:forget pdf`.
+For the online candidate, RepoScope opened Microsoft’s skill instructions and repository README. It found support for DAX measures and editing local TMDL model files. Claude Code installation compatibility was still an open question in that run. You can inspect the same sources yourself. [Skill instructions](https://github.com/microsoft/skills-for-fabric/blob/main/skills/semantic-model-authoring/SKILL.md) · [Publisher README](https://github.com/microsoft/skills-for-fabric/blob/main/README.md)
+
+**Try a follow-up:** “Let’s do just the workbook and PDF for now. Save the Power BI decision for later.” RepoScope can revise the local selection as your project changes. Installing an online candidate requires separate approval of its source, scope and access.
+
+Your shortlist depends on your installed skills. Online discovery uses Claude’s available web tools. You can also ask directly: “Find a skill for authoring Power BI models and show me why it fits.”
 
 ## Quick start
 
