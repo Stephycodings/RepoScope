@@ -4,20 +4,18 @@
 
 Describe what you want to build. RepoScope reviews the skills Claude can see, searches online for missing capabilities, and asks which skills to keep active in the project. You can switch the selection later without uninstalling anything.
 
-## Example
+## Short demo
 
-> Build a React Native habit tracker and test the sign-up flow on iOS.
+Try these four messages in one Claude Code conversation after [installing RepoScope](#quick-start). Start in a fresh project with the Excel, PDF and PowerPoint skills available. This example follows a live-tested workflow.
 
-An illustrative kickoff with sample skill names might look like this.
+| Send this message | What happens |
+| --- | --- |
+| “I’m starting a project to build an Excel workbook. Review only Excel, PDF and PowerPoint. Propose a selection before implementation.” | RepoScope recommends Excel and proposes pausing PDF and PowerPoint. |
+| “Yes, but always keep PDF active for this project.” | PowerPoint pauses. RepoScope saves PDF as a project preference. |
+| “Switch to a PowerPoint presentation. Recommend a revised selection.” | RepoScope proposes bringing PowerPoint back and pausing Excel. |
+| “Yes.” | PowerPoint and PDF are available. Excel is paused. |
 
-> **Keep** `mobile-ui` for the app screens and `react-native` for navigation and state.<br>
-> **Pause here** `slide-design`, `wordpress` and `spreadsheet-import`.<br>
-> **Missing** I couldn't find an installed skill for iOS end-to-end testing. I couldn't verify a public candidate from its source files, so I'm leaving it off the shortlist.<br>
->
-> RepoScope pause list: slide-design wordpress spreadsheet-import<br>
-> Apply this selection? Reply yes to approve.
-
-Online recommendations include source links, fit and caveats. **Installing anything requires separate approval.**
+Type `/skills` to inspect the result. To clean up the demo, send `reposcope:restore`, then `reposcope:forget pdf`.
 
 ## Quick start
 
@@ -131,3 +129,7 @@ In a disposable Claude Code project, create two project skills. Have `rs-data` p
 | `reposcope:restore` | Data prefix continues, layout suffix stays inactive |
 
 Check the follow-up answers separately from the confirmation messages, which may quote the old formatting when describing the change.
+
+## Contributing and license
+
+See the [contributor guide](CONTRIBUTING.md) for local testing and pull requests. RepoScope uses the [MIT License](LICENSE).
