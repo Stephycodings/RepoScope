@@ -50,10 +50,12 @@ def install(config):
             current = path.read_bytes()
             known = {LEGACY.get(name)}
             if name == "SKILL.md":
+                known.add("150d7dbd075ae2811ec2c5d43c067e6f854bc698bd5339becb524d69bc4bc478")
                 known.add("029249ba8e9e62c808b1cd609fe282bbb2e441d0d8d16099e3ca2f3cd04568f7")
                 known.add("c0ab4b08535ec54e026e364721bc3440a8616c3c962464995fd3240e446dc40e")
                 known.update((PREVIOUS_SKILL, "66e3946797c89de1f53369fbef6d1f02992e0837fab180e304dd3ff5e6c904a8"))
             if name == "approval.py":
+                known.add("e7abbfd0c45a93c7b2981745be3eef468c6024ca7140b84086b2b90ddd0c7db0")
                 known.add("dc0978b5913cca7fa41d0ab7b9274ea9bf62818df85988b3ea9156c56bccef71")
                 known.add("611cd329649b741cca6603cab04e10009fe7670b6a766f37e415257dbdc937f6")
                 known.update((PREVIOUS_APPROVAL, "42b6da0557593f80ff2d95dbdd95bf9b1edb2f3054a67b3eac8953c77d0181ba"))

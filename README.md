@@ -38,6 +38,7 @@ Start a fresh Claude Code session in your project root and describe the project.
 | Compare online skills | “Find Claude Code skills for Playwright testing.” |
 | Approve the displayed selection | `yes` |
 | Approve with an exception | `yes, but keep the PDF skill active` |
+| Keep one skill and pause another | `yes, but keep PDF active and pause Excel too` |
 | Preview a restore | `/reposcope restore` |
 | Apply a full pause list | `reposcope:pause slide-design wordpress` |
 | Restore all RepoScope pauses | `reposcope:restore` |
@@ -45,17 +46,19 @@ Start a fresh Claude Code session in your project root and describe the project.
 
 ## Switch in the same conversation
 
-Review the proposed pause list. Reply **yes** to apply it as shown, or keep selected skills active in the same reply. For example, given a proposed pause list of `pdf pptx xlsx`:
+Review the proposed pause list. Reply **yes** to apply it as shown, or adjust it in the same reply. Suppose RepoScope proposes pausing `pdf pptx` and you have Excel installed.
 
 | Your reply | Skills RepoScope pauses |
 | --- | --- |
-| `yes` | PDF, PowerPoint and Excel |
-| `yes, but keep the PDF skill active` | PowerPoint and Excel |
-| `yes, keep PDF and Excel enabled` | PowerPoint |
+| `yes` | PDF and PowerPoint |
+| `yes, but keep the PDF skill active` | PowerPoint |
+| `yes, pause Excel too` | PDF, PowerPoint and Excel |
+| `yes, but keep PDF active and pause Excel too` | PowerPoint and Excel |
+| `yes, keep PDF and PowerPoint enabled` | None |
 
-Use names from the proposed list. Matching ignores case and accepts Excel for `xlsx`, Word for `docx` and PowerPoint for `pptx` when unambiguous. You can also use a full synced name like `anthropic-skills:pdf`. Keeping every proposed skill clears RepoScope's pauses. Exceptions apply to this selection only.
+Use **keep** for names in the proposed list. Use **pause** to add installed personal, project or synced skills. You can give the two lists in either order. RepoScope checks the standard skill folders for additional pauses. Matching ignores case and accepts Excel for `xlsx`, Word for `docx` and PowerPoint for `pptx` when unambiguous. You can also use a full synced name like `anthropic-skills:pdf`. Adjustments apply to this selection only.
 
-If a requested exception is unclear, matches multiple names or falls outside the proposed list, RepoScope leaves settings unchanged. Ask for a fresh proposal for other adjustments. Installation requires a separate decision.
+If a name is unknown or ambiguous, or you ask to keep and pause the same skill, the whole request is declined. Ask for a fresh proposal to try again. Installation requires a separate decision.
 
 RepoScope recognizes a specific two-line footer at the end of Claude’s reply. The next prompt must arrive in the same session and project within 10 minutes, with unchanged local skill overrides and pause state. Any other reply discards the proposal. If you see no confirmation, ask for a fresh proposal or check `/skills`.
 

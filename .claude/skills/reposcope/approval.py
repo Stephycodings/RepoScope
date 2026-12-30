@@ -89,33 +89,61 @@ def remember(event, directory, path):
                  "time": time.time(), "state": fingerprint(directory)})
 
 
-KEEP = re.compile(
-    r"yes,? (?:but )?keep (.+?)(?: (?:active|enabled|on))?[.!]?"
-)
 ALIASES = {"excel": "xlsx", "powerpoint": "pptx", "word": "docx"}
+ACTION = re.compile(r"yes,? (?:but )?(?=(?:keep|pause) )")
 
 
-def exceptions(reply, proposed):
-    """Match all exceptions to displayed keys before applying any change."""
-    if reply == "yes":
-        return set()
-    match = KEEP.fullmatch(reply)
-    if not match:
-        raise ValueError("Please clarify which proposed skills to keep active.")
-    kept = set()
-    for phrase in re.split(r" *, *(?:and )?| and ", match[1]):
-        item = re.fullmatch(r"(?:the )?`?((?:anthropic-skills:)?[a-z0-9_-]+)`?(?: skills?)?", phrase)
+def installed_names(directory):
+    """Only folder names are needed. Never read or execute candidate instructions."""
+    config = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    roots = (config / "skills", directory / ".claude/skills")
+    local = {p.parent.name for root in roots for p in root.glob("*/SKILL.md") if p.is_file()}
+    synced = {p.parent.name for p in (config / "skills/synced").glob("*/*/SKILL.md")
+              if p.is_file() and not p.parent.parent.name.startswith(".")}
+    return local, synced
+
+
+def match_list(text, candidates, synced=None):
+    result = set()
+    for phrase in re.split(r" *, *(?:and )?| and ", text):
+        item = re.fullmatch(r"(?:the )?(`?)((?:anthropic-skills:)?[a-z0-9_-]+)\1(?: skills?)?", phrase)
         if not item:
-            raise ValueError("Please clarify which proposed skills to keep active.")
-        token = item[1]
+            raise ValueError("Please clarify which skills to keep and pause.")
+        token = item[2]
         keys = {token.removeprefix(SYNC_PREFIX)}
         if token in ALIASES:
             keys.add(ALIASES[token])
-        matches = {name for name in proposed if name.lower() in keys}
+        pool = synced if synced is not None and token.startswith(SYNC_PREFIX) else candidates
+        matches = {name for name in pool if name.lower() in keys}
         if len(matches) != 1:
-            raise ValueError("Each exception must identify one skill in the proposed pause list.")
-        kept.update(matches)
-    return kept
+            raise ValueError("Each name must identify one skill. Check the proposal and /skills.")
+        result.update(matches)
+    return result
+
+
+def adjust(reply, proposed, directory):
+    """Validate both clauses before the caller writes a single selection."""
+    if reply == "yes":
+        return proposed, []
+    body = ACTION.sub("", reply, count=1).removesuffix(".").removesuffix("!")
+    clauses = re.split(r"(?:, (?:and )?| and )(?=(?:keep|pause) )", body)
+    actions = {}
+    for clause in clauses:
+        verb, _, text = clause.partition(" ")
+        if verb not in ("keep", "pause") or verb in actions:
+            raise ValueError("Use one keep list and one pause list.")
+        if verb == "keep":
+            text = re.sub(r" (?:active|enabled|on)$", "", text)
+            actions[verb] = match_list(text, proposed)
+        else:
+            local, synced = installed_names(directory)
+            actions[verb] = match_list(text.removesuffix(" too"), local | synced, synced)
+    kept = actions.get("keep", set())
+    added = actions.get("pause", set())
+    validate(added)
+    if {n.lower() for n in kept} & {n.lower() for n in added}:
+        raise ValueError("The same skill cannot be kept and paused.")
+    return sorted((set(proposed) - kept) | added), sorted(kept)
 
 
 def consume(path, directory, prompt):
@@ -128,7 +156,7 @@ def consume(path, directory, prompt):
     except FileNotFoundError:
         return None
     reply = re.sub(r"[ \t]+", " ", prompt.strip().lower())
-    if reply != "yes" and not re.match(r"yes,? (?:but )?keep ", reply):
+    if reply != "yes" and not ACTION.match(reply):
         return None
     proposal = json.loads(data)
     if (proposal.get("root") != str(directory.resolve())
@@ -136,8 +164,7 @@ def consume(path, directory, prompt):
             or proposal["state"] != fingerprint(directory)):
         raise ValueError("Proposal expired or project changed. Request a new selection.")
     validate(proposal["names"])
-    kept = exceptions(reply, proposal["names"])
-    return [name for name in proposal["names"] if name not in kept], sorted(kept)
+    return adjust(reply, proposal["names"], directory)
 
 
 def handle(event):

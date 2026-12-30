@@ -218,6 +218,7 @@ class ScopeTests(unittest.TestCase):
         self.assertIn("could not confirm", submit("anthropic-skills:reposcope"))
 
     def approval_session(self):
+        import os
         from install import install
         config = self.root / "personal"
         install(config)
@@ -232,7 +233,7 @@ class ScopeTests(unittest.TestCase):
             event.update(extra)
             command = hooks[kind][0]["hooks"][0]["command"]
             return subprocess.check_output(["/bin/sh", "-c", command],
-                                           input=json.dumps(event), text=True)
+                                           input=json.dumps(event), text=True, env=dict(os.environ, CLAUDE_CONFIG_DIR=str(config)))
         return send
 
     def test_yes_swap_restore_and_one_use(self):
@@ -303,4 +304,38 @@ class ScopeTests(unittest.TestCase):
             self.assertIn("could not confirm", send("yes, but keep " + phrase))
             self.assertNotIn("saved", send("yes"))
             self.assertEqual(self.settings.read_bytes(), saved)
+        self.assertEqual(self.call("status")["paused"], ["old"])
+
+    def test_combined_approval(self):
+        send = self.approval_session()
+        for skill in ("pdf", "xlsx", "pptx"):
+            folder = self.root / "personal/skills/synced/account" / skill
+            folder.mkdir(parents=True)
+            (folder / "SKILL.md").touch()
+        proposal = "RepoScope pause list: pdf pptx\nApply this selection? Reply yes to approve."
+        send(proposal, stop=True)
+        result = send("yes, but keep PDF active and pause Excel too")
+        self.assertIn("Excluded from pausing: pdf", result)
+        self.assertEqual(self.call("status")["paused"], ["pptx", "xlsx"])
+        send(proposal, stop=True)
+        send("Yes, pause anthropic-skills:xlsx and keep PDF and PowerPoint enabled.")
+        self.assertEqual(self.call("status")["paused"], ["xlsx"])
+        send(proposal, stop=True)
+        send("yes, pause Excel too")
+        self.assertEqual(self.call("status")["paused"], ["pdf", "pptx", "xlsx"])
+
+    def test_invalid_combined_approval_is_atomic(self):
+        send = self.approval_session()
+        for skill in ("pdf", "excel", "xlsx"):
+            folder = self.root / ".claude/skills" / skill
+            folder.mkdir(parents=True)
+            (folder / "SKILL.md").touch()
+        self.call("apply", "old")
+        saved = self.settings.read_bytes()
+        for name in ("pdf", "nonexistent", "excel", "unknown:skill", "reposcope",
+                     "xlsx and nonexistent", "xlsx and install foo", "xlsx and pause pdf"):
+            send("RepoScope pause list: pdf pptx\nApply this selection? Reply yes to approve.", stop=True)
+            self.assertIn("could not confirm", send("yes, but keep PDF active and pause " + name))
+            self.assertEqual(self.settings.read_bytes(), saved)
+            self.assertNotIn("saved", send("yes"))
         self.assertEqual(self.call("status")["paused"], ["old"])
