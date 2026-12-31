@@ -1,3 +1,4 @@
 .claude/settings.local.json
 .claude/reposcope.local.json
 __pycache__/
+.claude/reposcope.transaction.local.json

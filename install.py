@@ -1,4 +1,5 @@
 """Install the RepoScope skill and startup reminder into a Claude Code config."""
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -16,6 +17,17 @@ LEGACY = {
     "SKILL.md": "340f2e4d3f87e2c22c4b5d77d589d968c23ba64a6f62177ea7370cd469122a9d",
     "discovery.md": "d522a607d27fca40fc8ccc08bf24f0c3c35154922240b6d3b49f3fb335bb462f",
 }
+
+
+@contextmanager
+def replacement(path):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+        temporary = Path(tmp.name)
+    try:
+        yield temporary
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def install(config):
@@ -43,21 +55,26 @@ def install(config):
     if target.exists():
         for name in FILES:
             path = target / name
-            if name == "approval.py" and not path.exists() and not path.is_symlink():
+            if not path.exists() and not path.is_symlink():
                 continue
             if path.is_symlink() or not path.is_file():
                 raise ValueError(f"Unexpected file at {path}")
             current = path.read_bytes()
             known = {LEGACY.get(name)}
             if name == "scope.py":
+                known.add("71100fa90eb481deb70faeea5527576a47634b40b3a1b633f7ad7b69fd3128fe")
+                known.add("25f2ef53748a465a0fd250496ff360751f9c84f53e25142466c3674bd96140d1")
                 known.add("b422fe312e8d0f07d92564a99cea7c8a962c7e4984974e1834eba4532a2b1856")
             if name == "SKILL.md":
+                known.add("d1b795337be2e19efb5a43f3b15fd766b4be1e31e369c15af02f1b9d7f6df80f")
                 known.add("da67d129d24f5321c02c27bd3a7a8abb90804f043de953dd869238091c69c339")
                 known.add("150d7dbd075ae2811ec2c5d43c067e6f854bc698bd5339becb524d69bc4bc478")
                 known.add("029249ba8e9e62c808b1cd609fe282bbb2e441d0d8d16099e3ca2f3cd04568f7")
                 known.add("c0ab4b08535ec54e026e364721bc3440a8616c3c962464995fd3240e446dc40e")
                 known.update((PREVIOUS_SKILL, "66e3946797c89de1f53369fbef6d1f02992e0837fab180e304dd3ff5e6c904a8"))
             if name == "approval.py":
+                known.add("8bea0de697a100fd362912f9abdc5d211b07bdd7b1ade8c92cf62854306a6d29")
+                known.add("a58389c30a5e4ee48141e277ee55cea02eb8395beb366f1a4b2ed05b3c1bf1eb")
                 known.add("2ed8835c5e02761684b017bb20981a85c8689a0f325aef48c36354830164ea91")
                 known.add("e7abbfd0c45a93c7b2981745be3eef468c6024ca7140b84086b2b90ddd0c7db0")
                 known.add("dc0978b5913cca7fa41d0ab7b9274ea9bf62818df85988b3ea9156c56bccef71")
@@ -69,25 +86,26 @@ def install(config):
             path = target / name
             updated = (source / name).read_bytes()
             if not path.exists() or path.read_bytes() != updated:
-                with tempfile.NamedTemporaryFile(dir=target, delete=False) as tmp:
-                    tmp.write(updated)
-                os.replace(tmp.name, path)
+                with replacement(path) as tmp:
+                    tmp.write_bytes(updated)
         guide = target / "discovery.md"
         if not guide.is_symlink() and guide.is_file() and hashlib.sha256(guide.read_bytes()).hexdigest() == LEGACY["discovery.md"]:
             guide.unlink()
     else:
-        target.mkdir(parents=True)
-        for f in FILES:
-            shutil.copyfile(source / f, target / f)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=target.parent) as staging:
+            staged = Path(staging) / "reposcope"
+            staged.mkdir()
+            for f in FILES:
+                shutil.copyfile(source / f, staged / f)
+            staged.rename(target)
     if original is not None and json.loads(original) == data:
         return
-    with tempfile.NamedTemporaryFile(mode="w", dir=config, delete=False) as tmp:
-        json.dump(data, tmp, indent=2, ensure_ascii=False)
-        tmp.write("\n")
-    if (settings.read_bytes() if settings.exists() else None) != original:
-        Path(tmp.name).unlink()
-        raise ValueError("Settings changed during installation. Retry.")
-    os.replace(tmp.name, settings)
+    with replacement(settings) as tmp:
+        tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        if (settings.read_bytes() if settings.exists() else None) != original:
+            raise ValueError("Settings changed during installation. Retry.")
+
 
 
 if __name__ == "__main__":

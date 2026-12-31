@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -32,6 +33,77 @@ class ScopeTests(unittest.TestCase):
                              {"skillOverrides": dict.fromkeys(paused, "off")})
         self.call("apply")
         self.assertEqual(json.loads(self.settings.read_text()), {})
+
+    def test_interrupted_swap_and_restore(self):
+        self.call("apply", "pdf")
+        # Exit after replacing settings, before finalizing the ownership record.
+        interrupt = """
+import os, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import scope
+replace = os.replace
+def cut(src, dst):
+    replace(src, dst)
+    if Path(dst).name == "settings.local.json":
+        os._exit(29)
+os.replace = cut
+scope.scope(Path.cwd(), sys.argv[2:])
+"""
+        for requested in (["excel"], []):
+            proc = subprocess.run([sys.executable, "-c", interrupt, str(SCRIPT.parent),
+                                   *requested], cwd=self.root)
+            self.assertEqual(proc.returncode, 29)
+            config = json.loads(self.settings.read_text())
+            config["env"] = {"KEEP": "yes"}
+            self.settings.write_text(json.dumps(config))
+            self.assertEqual(self.call("status")["paused"], requested)
+            self.assertFalse((self.settings.parent / "reposcope.transaction.local.json").exists())
+        self.assertEqual(json.loads(self.settings.read_text()), {"env": {"KEEP": "yes"}})
+
+    def test_retry_after_settings_edit_during_replace(self):
+        self.call("apply", "pdf")
+        simulate = """
+import json, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import scope
+original = scope.write
+def external_edit(path, data, **kwargs):
+    if path.name == "settings.local.json":
+        config = scope.read(path)
+        config["env"] = {"OTHER": "survives"}
+        path.write_text(json.dumps(config))
+    return original(path, data, **kwargs)
+scope.write = external_edit
+scope.scope(Path.cwd(), ["excel"])
+"""
+        proc = subprocess.run([sys.executable, "-c", simulate, str(SCRIPT.parent)],
+                              cwd=self.root, capture_output=True, text=True)
+        self.assertIn("Settings changed", proc.stderr)
+        self.assertEqual(self.call("status")["paused"], ["excel"])
+        self.call("apply")
+        self.assertEqual(json.loads(self.settings.read_text()), {"env": {"OTHER": "survives"}})
+
+    def test_retry_partial_install(self):
+        from install import install
+        config = self.root / "config"
+        install(config)
+        target = config / "skills/reposcope/scope.py"
+        target.unlink()
+        install(config)
+        self.assertEqual(target.read_bytes(), SCRIPT.read_bytes())
+
+    def test_nested_restore(self):
+        (self.root / ".git").mkdir()
+        self.call("apply", "pdf")
+        child = self.root / "src"
+        child.mkdir()
+        result = subprocess.run([sys.executable, SCRIPT, "apply"], cwd=child,
+                                capture_output=True, text=True, env={**os.environ, "CLAUDE_PROJECT_DIR": str(child)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(self.settings.read_text()), {})
+        self.assertFalse((child / ".claude").exists())
 
     def test_preserve_user_settings(self):
         self.settings.parent.mkdir()

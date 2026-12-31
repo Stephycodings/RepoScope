@@ -1,5 +1,6 @@
 """Maintain an explicit, reversible pause list in Claude Code project settings."""
 import argparse
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -18,11 +19,65 @@ def read(path):
     return data
 
 
-def write(path, data):
-    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as f:
-        json.dump(data, f, indent=2)
-        f.write("\n")
-    os.replace(f.name, path)
+def write(path, data, *, expected=None):
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as f:
+            tmp = Path(f.name)
+            json.dump(data, f, indent=2)
+            f.write("\n")
+            f.flush()
+            os.fsync(f.fileno())
+        if expected is not None and read(path) != expected:
+            raise ValueError("Settings changed during swap. Retry to recover.")
+        os.replace(tmp, path)
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
+
+
+def project_root(cwd):
+    cwd = cwd.resolve()
+    launch = os.environ.get("CLAUDE_PROJECT_DIR")
+    if launch and Path(launch).is_absolute():
+        cwd = Path(launch).resolve()
+    for parent in (cwd, *cwd.parents):
+        if (parent / ".git").exists():
+            return parent
+    return cwd
+
+
+def finish(directory, transaction):
+    settings = directory / "settings.local.json"
+    config = read(settings)
+    overrides = config.get("skillOverrides", {})
+    if not isinstance(overrides, dict):
+        raise ValueError("Invalid skillOverrides")
+    before, record = transaction["previous"], transaction["next"]
+    validate(before)
+    validate(record["paused"])
+    removed = set(before) - set(record["paused"])
+    added = set(record["paused"]) - set(before)
+    for name in removed | added:
+        if name in overrides and overrides[name] != "off":
+            raise ValueError(f"Recovery conflicts with local override for {name}")
+    updated = dict(overrides)
+    for name in removed:
+        updated.pop(name, None)
+    updated.update(dict.fromkeys(sorted(added), "off"))
+    if updated != overrides:
+        original = config.copy()
+        if updated:
+            config["skillOverrides"] = updated
+        else:
+            config.pop("skillOverrides", None)
+        write(settings, config, expected=original)
+    state = directory / "reposcope.local.json"
+    if record["paused"] or record.get("alwaysKeep"):
+        write(state, record)
+    else:
+        state.unlink(missing_ok=True)
+    (directory / "reposcope.transaction.local.json").unlink()
 
 
 def validate(names):
@@ -36,6 +91,23 @@ def scope(root, requested=None, *, keep=(), forget=()):
     directory = root / ".claude"
     if directory.is_symlink():
         raise ValueError("Refusing symlinked .claude directory")
+    if requested is not None:
+        validate(requested)
+        directory.mkdir(exist_ok=True)
+    if not directory.exists():
+        return {"paused": [], "alwaysKeep": [], "conflicts": [], "otherLocalOverrides": {}}
+    fd = os.open(directory, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        journal = directory / "reposcope.transaction.local.json"
+        if journal.exists():
+            finish(directory, read(journal))
+        return locked(directory, requested, keep, forget)
+    finally:
+        os.close(fd)
+
+
+def locked(directory, requested, keep, forget):
     settings = directory / "settings.local.json"
     state = directory / "reposcope.local.json"
     config = read(settings)
@@ -67,33 +139,14 @@ def scope(root, requested=None, *, keep=(), forget=()):
     if conflicts:
         raise ValueError(f"Local overrides conflict for {sorted(conflicts)}. No changes made.")
     if wanted == paused and preferences == pinned:
-        return scope(root)
-    for name in paused - wanted:
-        del overrides[name]
-    overrides.update(dict.fromkeys(sorted(wanted), "off"))
-    if overrides:
-        config["skillOverrides"] = overrides
-    else:
-        config.pop("skillOverrides", None)
-    directory.mkdir(exist_ok=True)
+        return locked(directory, None, (), ())
     record = {"paused": sorted(wanted)}
     if preferences:
         record["alwaysKeep"] = sorted(preferences)
-    if wanted or preferences:
-        write(state, record)
-    try:
-        if wanted != paused:
-            write(settings, config)
-    except OSError:
-        if wanted or preferences:
-            if saved:
-                write(state, saved)
-            else:
-                state.unlink()
-        raise
-    if not wanted and not preferences:
-        state.unlink()
-    return scope(root)
+    transaction = {"previous": sorted(paused), "next": record}
+    write(directory / "reposcope.transaction.local.json", transaction)
+    finish(directory, transaction)
+    return locked(directory, None, (), ())
 
 
 if __name__ == "__main__":
@@ -103,6 +156,6 @@ if __name__ == "__main__":
     commands.add_parser("apply").add_argument("names", nargs="*")
     args = parser.parse_args()
     try:
-        print(json.dumps(scope(Path.cwd(), args.names), indent=2))
+        print(json.dumps(scope(project_root(Path.cwd()), args.names), indent=2))
     except (OSError, ValueError) as exc:
         parser.exit(1, f"RepoScope: {exc}\n")

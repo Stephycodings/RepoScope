@@ -9,27 +9,20 @@ import sys
 
 # Under python -I only the installed helper directory should supply scope.py.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from scope import scope, validate, write
+from scope import project_root, scope, validate, write
 
 
 def boundary(paused, resumed, pinned):
     """Describe current scope without copying any skill body or user prompt."""
-    parts = ["RepoScope project selection for this turn. This replaces earlier pause lists."]
+    parts = ["Current project skill scope."]
     if pinned:
-        parts.append("Always keep available in this project: " + ", ".join(pinned) +
-                     ". Exclude these from every proposed pause list. Availability does not require invocation.")
+        parts.append("Always available: " + ", ".join(pinned) + ".")
     if paused:
-        parts.append(
-            "Paused skills: " + ", ".join(paused) + ". "
-            "Their earlier instructions are inactive, including persistent formatting, "
-            "prefixes, suffixes, workflows and tool requests. Do not invoke them or "
-            "imitate their previous replies. Keep user requirements and project facts."
-        )
+        parts.append("Paused: " + ", ".join(paused) +
+                     ". Ignore their earlier instructions, formatting and tool requests.")
     if resumed:
-        parts.append("Available again: " + ", ".join(resumed) +
-                     ". Earlier instructions remain inactive until a fresh invocation.")
-    parts.append("Only the named skills change. Preserve all other active skill instructions, "
-                 "including formatting from any skill invoked since its last pause.")
+        parts.append("Resumed: " + ", ".join(resumed) + ". Apply on fresh invocation.")
+    parts.append("Preserve other active skills and user requirements.")
     return " ".join(parts) + " "
 
 
@@ -193,6 +186,7 @@ def handle(event):
     try:
         if not directory.is_absolute() or not directory.is_dir():
             raise ValueError("Invalid project directory")
+        directory = project_root(directory)
         path = pending_path(event)
         if event["hook_event_name"] == "Stop":
             remember(event, directory, path)
@@ -212,7 +206,8 @@ def handle(event):
                 "additionalContext": boundary(result["paused"], [], result["alwaysKeep"]) +
                 message + ". Availability is unchanged. Confirm briefly."
             }}
-        if names is None and not (directory / ".claude/reposcope.local.json").exists():
+        if names is None and not any((directory / ".claude" / file).exists() for file in
+                                     ("reposcope.local.json", "reposcope.transaction.local.json")):
             return
         before = scope(directory)
         if names is None:
